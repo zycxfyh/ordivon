@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 jobs:
-  qualification_no_required_context:
+  verify:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -20,3 +20,7 @@ jobs:
           python3 -m venv .venv
           .venv/bin/python -m pip install --disable-pip-version-check check-jsonschema==0.40.0 pytest==9.2.0
           PATH="$PWD/.venv/bin:$PATH" pytest tests -v
+      - name: Synthetic delayed failure (temporary qualification only)
+        run: |
+          sleep 20
+          python3 -c 'assert False, "synthetic negative control"'
