@@ -6,7 +6,7 @@
       "all reachable dependencies use exactly one compatible pinned catalog version; no extra target packages",
       "candidate markers use only sys_platform and python_version variables"
     ],
-    "verifierId": "CROSS-TARGET-DEPENDENCY-CLOSURE-007-native-pytest"
+    "verifierId": "CROSS-TARGET-DEPENDENCY-CLOSURE-007-native-rust"
   },
   "allowedCapabilities": [
     "read_workspace",
@@ -41,7 +41,7 @@
   "integrity": {
     "algorithm": "sha256",
     "canonicalization": "ordivon-canonical-json-v1",
-    "payloadDigest": "sha256:73338c85ea9b1b73720cc252447d88d74546b7c09127b150e974063973891f2a"
+    "payloadDigest": "sha256:58ec0bf79eb17a61e361cbfa577a5b3f204e609ee80ff3c5b575bb64fafebbce"
   },
   "kind": "ordivon.evaluation-task",
   "knownLimitations": [
@@ -57,16 +57,21 @@
   ],
   "objective": "Repair the synthetic PEP 508 pin projection by modifying requirements.lock only. Satisfy all four target environments using the provided finite catalog.",
   "oracle": {
-    "digest": "sha256:244f13da74ea01d20c52a4f214e235e656cc5f9e5928f170e4cb4121a483ba41",
+    "digest": "sha256:9d05e3607a6c5c7bdbeabd67fef9c7838233c0f0b7d4fbdb1d08879d4f9af2f4",
     "expectedDigest": "sha256:496ae5514d5bfc467c6836a140212f3894363b4af149dfa543c589b82bd403e2",
-    "kind": "independent-native-pytest",
-    "path": "evals/cross-target-dependency-closure-007/oracle/test_closure.py"
+    "kind": "independent-native-rust",
+    "path": "src/evals.rs",
+    "sharedSource": {
+      "digest": "sha256:8de97fd37a9b2f3e4ac0e5394a84ef3573ea98752bc0ec365044bd7d052a4b82",
+      "path": "src/strict_json.rs"
+    }
   },
+  "previousTaskPayloadDigest": "sha256:73338c85ea9b1b73720cc252447d88d74546b7c09127b150e974063973891f2a",
   "reproducibility": {
     "cleanRebuildTrials": 3,
     "requiredAgreement": 3
   },
   "schemaVersion": 1,
   "taskId": "CROSS-TARGET-DEPENDENCY-CLOSURE-007",
-  "taskVersion": 1
+  "taskVersion": 2
 }

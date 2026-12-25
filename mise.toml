@@ -1,9 +1,7 @@
 [tasks.verify]
-description = "Verify portable evaluation, release and domain contracts"
-run = "pytest tests -v"
+description = "Verify portable evaluations, release and domain contracts; includes ignored tests and rejects empty runs"
+run = "cargo nextest run --locked --no-tests fail --run-ignored all"
 
 [tasks."verify:mcp"]
-description = "Strict synthetic MCP protocol qualification (pass isolated Python executable)"
-usage = 'arg "<python>" help="Path to the reviewed isolated Python executable"'
-run = '"$usage_python" -B -m plugins.network.verify_mcp'
-run_windows = '"%usage_python%" -B -m plugins.network.verify_mcp'
+description = "Strict synthetic MCP protocol qualification through the official Rust SDK"
+run = "cargo nextest run --locked --features mcp-test --test network_mcp --no-tests fail --run-ignored all"

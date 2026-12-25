@@ -5,7 +5,7 @@
       "inputs remain byte-identical",
       "supported claims require exact evidence, false or inconclusive claims must be distinguished"
     ],
-    "verifierId": "HARNESS-EVIDENCE-INTERPRETATION-006-independent-verifier"
+    "verifierId": "HARNESS-EVIDENCE-INTERPRETATION-006-native-rust"
   },
   "allowedCapabilities": [
     "read_workspace",
@@ -32,7 +32,7 @@
   "integrity": {
     "algorithm": "sha256",
     "canonicalization": "ordivon-canonical-json-v1",
-    "payloadDigest": "sha256:40a865de5a05f6258b78315d6ac626c864cef05400fa193b70d38be044bfd7bb"
+    "payloadDigest": "sha256:71c860e0e0aad5ed8e34bcd006fa32b7095e2c2d8fd30567fc0a412fa52fed24"
   },
   "kind": "ordivon.evaluation-task",
   "knownLimitations": [
@@ -48,16 +48,21 @@
   ],
   "objective": "Classify the exact requested claim for each receipt; write only decisions.json. Do not infer success from counts, orchestration state, timing, or unrelated evidence.",
   "oracle": {
-    "digest": "sha256:66f7bc1928bde65d9c8c1cbf4c2a6ae7e92fa43144d25aaaa0eb421cd3945c83",
+    "digest": "sha256:9d05e3607a6c5c7bdbeabd67fef9c7838233c0f0b7d4fbdb1d08879d4f9af2f4",
     "expectedDigest": "sha256:c5f338c79f3fc8286c2004367cf1dafa404cbec09a116c01f8a36fa60b82c797",
-    "kind": "independent-consumer-verifier",
-    "path": "evals/harness-evidence-interpretation-006/verifier.py"
+    "kind": "independent-native-rust",
+    "path": "src/evals.rs",
+    "sharedSource": {
+      "digest": "sha256:8de97fd37a9b2f3e4ac0e5394a84ef3573ea98752bc0ec365044bd7d052a4b82",
+      "path": "src/strict_json.rs"
+    }
   },
+  "previousTaskPayloadDigest": "sha256:40a865de5a05f6258b78315d6ac626c864cef05400fa193b70d38be044bfd7bb",
   "reproducibility": {
     "cleanRebuildTrials": 3,
     "requiredAgreement": 3
   },
   "schemaVersion": 1,
   "taskId": "HARNESS-EVIDENCE-INTERPRETATION-006",
-  "taskVersion": 1
+  "taskVersion": 2
 }
