@@ -1,5 +1,10 @@
 name: Verify
-on: [push, pull_request, merge_group]
+on:
+  push:
+    branches: [main]
+  pull_request:
+  merge_group:
+    types: [checks_requested]
 permissions:
   contents: read
 jobs:
@@ -13,5 +18,5 @@ jobs:
       - name: Verify contracts
         run: |
           python3 -m venv .venv
-          .venv/bin/python -m pip install --disable-pip-version-check check-jsonschema==0.40.0
-          PATH="$PWD/.venv/bin:$PATH" python -m unittest discover -s tests -v
+          .venv/bin/python -m pip install --disable-pip-version-check check-jsonschema==0.40.0 pytest==9.2.0
+          PATH="$PWD/.venv/bin:$PATH" pytest tests -v
