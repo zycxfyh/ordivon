@@ -1,0 +1,75 @@
+name: Merge verified Dependabot updates
+on:
+  workflow_run:
+    workflows: [Verify]
+    types: [completed]
+
+# Only the default branch owns this workflow. Never check out PR code, consume
+# its artifacts/caches or give the untrusted test jobs a write token.
+permissions: {}
+jobs:
+  merge:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.path == '.github/workflows/ci.yml' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: read
+    outputs:
+      merged: ${{ steps.merge.outputs.sha }}
+    steps:
+      - name: Admit only the tested bot head and dependency files
+        id: merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          number=$(jq -er '.workflow_run.pull_requests | select(length == 1) | .[0].number' "$GITHUB_EVENT_PATH")
+          gh api "$api/actions/runs/$RUN_ID/jobs?per_page=100" | jq -e '
+            [.jobs[] | select(.name == "verify") | .conclusion] == ["success"]'
+          pr=$(gh api "$api/pulls/$number")
+          jq -e --arg repo "$GITHUB_REPOSITORY" --arg sha "$HEAD_SHA" '
+            .state == "open" and .draft == false and .user.login == "dependabot[bot]" and
+            .base.ref == "main" and .base.repo.full_name == $repo and
+            .head.repo.full_name == $repo and .head.sha == $sha and
+            (.head.ref | startswith("dependabot/"))' <<< "$pr"
+          # Fail closed on truncated lists, renames and non-pin workflow edits.
+          gh api "$api/pulls/$number/files?per_page=100" | jq -e --argjson count "$(jq .changed_files <<< "$pr")" '
+            length == $count and length > 0 and all(.[];
+              .status == "modified" and (
+                .filename == "Cargo.toml" or .filename == "Cargo.lock" or
+                ((.filename == ".github/workflows/ci.yml" or .filename == ".github/workflows/mcp.yml") and
+                 (.changes as $n | [.patch | split("\n")[] | select(test("^[+-]"))] |
+                  length == $n and $n > 0 and all(.[]; test("^[+-] +(- )?uses: [a-zA-Z0-9_./-]+@[0-9a-f]{40}( +#.*)?$"))))))'
+          # GitHub still enforces strict up-to-date checks and unresolved reviews.
+          result=$(gh api --method PUT "$api/pulls/$number/merge" -f sha="$HEAD_SHA" -f merge_method=squash)
+          sha=$(jq -er 'select(.merged == true) | .sha' <<< "$result")
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  # A GITHUB_TOKEN merge can suppress push-triggered runs. Explicitly reverify main.
+  reverify:
+    needs: merge
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Check delivered identity and dispatch Verify on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MERGED: ${{ needs.merge.outputs.merged }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$MERGED"
+          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref main

@@ -3,8 +3,8 @@
 //! prices or attests to publication time, data rights, or financial authority.
 
 use bigdecimal::BigDecimal;
-use chrono::{Datelike, NaiveDate};
 use csv::ReaderBuilder;
+pub use jiff::civil::Date;
 use regex::Regex;
 use sha2::{Digest, Sha256};
 use std::{
@@ -17,15 +17,15 @@ use std::{
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct DailyCloses {
-    pub session: NaiveDate,
+    pub session: Date,
     pub prices: BTreeMap<String, BigDecimal>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct AdmittedCloseSeries {
     pub observations: Vec<DailyCloses>,
-    pub no_quote_dates: Vec<NaiveDate>,
-    pub last_source_row: NaiveDate,
+    pub no_quote_dates: Vec<Date>,
+    pub last_source_row: Date,
     pub source_sha256: String,
 }
 
@@ -51,8 +51,8 @@ fn strict_quotes(text: &str) -> Admission<()> {
     }
 }
 
-fn date(value: &str) -> Admission<NaiveDate> {
-    let d: NaiveDate = value
+fn date(value: &str) -> Admission<Date> {
+    let d: Date = value
         .parse()
         .map_err(|_| "invalid source ISO session date")?;
     if !(1..=9999).contains(&d.year()) || d.to_string() != value {
@@ -102,8 +102,8 @@ pub fn admit_adjusted_close_csv(
     raw: &[u8],
     expected_sha256: &str,
     instruments: &BTreeSet<String>,
-    start_date: NaiveDate,
-    end_date: NaiveDate,
+    start_date: Date,
+    end_date: Date,
 ) -> Admission<AdmittedCloseSeries> {
     if expected_sha256.len() != 64
         || !expected_sha256
