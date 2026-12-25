@@ -4,6 +4,12 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      export_windows_mcp:
+        description: Retain the verified Windows Network MCP executable for isolated vendor qualification
+        type: boolean
+        required: false
+        default: false
   schedule:
     - cron: '23 4 * * *'
   merge_group:
@@ -61,6 +67,7 @@ jobs:
     uses: ./.github/workflows/mcp.yml
     with:
       runner: windows-latest
+      export_windows_mcp: ${{ github.event_name == 'workflow_dispatch' && inputs.export_windows_mcp }}
   formal:
     runs-on: ubuntu-latest
     timeout-minutes: 15

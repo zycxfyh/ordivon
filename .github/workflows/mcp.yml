@@ -5,6 +5,10 @@ on:
       runner:
         required: true
         type: string
+      export_windows_mcp:
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 jobs:
@@ -87,3 +91,41 @@ jobs:
           fi
           export ORDIVON_CODEX_VENDOR_CLI
           cargo +stable nextest run --locked --features mcp-test,codex-interop --test codex_mcp_discovery --no-tests fail --run-ignored all
+      - name: Bind verified Windows Network MCP artifact
+        if: ${{ success() && github.event_name == 'workflow_dispatch' && runner.os == 'Windows' && inputs.export_windows_mcp }}
+        shell: bash
+        env:
+          CARGO_PROFILE_TEST_DEBUG: '0'
+        run: |
+          set -euo pipefail
+          staging="$(cygpath -u "$RUNNER_TEMP")/ordivon-verified-network-mcp"
+          head="$(git rev-parse HEAD | tr -d '\r')"
+          test "$head" = "$GITHUB_SHA"
+          git diff --quiet HEAD --
+          test "$RUNNER_ARCH" = X64
+          test -s target/debug/network_mcp.exe
+          # Re-run the real protocol suite using the final Codex test features.
+          # Refuse any byte drift before sealing the already-qualified executable.
+          pe_before="$(sha256sum target/debug/network_mcp.exe | cut -d ' ' -f1)"
+          cargo +stable nextest run --locked --features mcp-test,codex-interop --test network_mcp --no-tests fail --run-ignored all
+          pe_after="$(sha256sum target/debug/network_mcp.exe | cut -d ' ' -f1)"
+          test "$pe_before" = "$pe_after"
+          git diff --quiet HEAD --
+          mkdir "$staging"
+          cp -- target/debug/network_mcp.exe "$staging/network_mcp.exe"
+          cp -- Cargo.lock "$staging/Cargo.lock"
+          cmp -s target/debug/network_mcp.exe "$staging/network_mcp.exe"
+          cmp -s Cargo.lock "$staging/Cargo.lock"
+          printf '%s\n' "$head" > "$staging/source-commit.txt"
+          printf 'run_id=%s\nrun_attempt=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$staging/workflow-run.txt"
+          rustc +stable -vV | tr -d '\r' > "$staging/rustc-version.txt"
+          grep -Fx 'host: x86_64-pc-windows-msvc' "$staging/rustc-version.txt"
+          (cd "$staging" && sha256sum network_mcp.exe Cargo.lock source-commit.txt workflow-run.txt rustc-version.txt > SHA256SUMS)
+      - name: Upload verified Windows Network MCP artifact
+        if: ${{ success() && github.event_name == 'workflow_dispatch' && runner.os == 'Windows' && inputs.export_windows_mcp }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-network-mcp-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ordivon-verified-network-mcp
+          if-no-files-found: error
+          retention-days: 1
