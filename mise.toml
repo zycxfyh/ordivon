@@ -1,3 +1,9 @@
 [tasks.verify]
-description = "Verify portable evaluation and release contracts"
+description = "Verify portable evaluation, release and domain contracts"
 run = "pytest tests -v"
+
+[tasks."verify:mcp"]
+description = "Strict synthetic MCP protocol qualification (pass isolated Python executable)"
+usage = 'arg "<python>" help="Path to the reviewed isolated Python executable"'
+run = '"$usage_python" -B -m plugins.network.verify_mcp'
+run_windows = '"%usage_python%" -B -m plugins.network.verify_mcp'
