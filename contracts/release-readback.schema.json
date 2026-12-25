@@ -1,6 +1,58 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Native release readback evidence (not an actuator)",
+  "$defs": {
+    "binding": {
+      "description": "Independent native identity observation. References and digests must be validated externally; this schema checks shape, not authenticity or equality between bindings.",
+      "type": "object",
+      "required": [
+        "reference",
+        "digest",
+        "standing"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "reference": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "\\S"
+        },
+        "digest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(?:sha256:[0-9a-f]{64}|git:[0-9a-f]{40}|git:[0-9a-f]{64})(?![\\s\\S])"
+        },
+        "standing": {
+          "enum": [
+            "VERIFIED",
+            "UNESTABLISHED",
+            "FAILED"
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "standing": {
+            "const": "VERIFIED"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "reference": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
   "type": "array",
   "minItems": 1,
   "items": {
@@ -12,6 +64,9 @@
       "installedVersion",
       "candidateVersion",
       "previousVersion",
+      "installedBinding",
+      "candidateBinding",
+      "rollbackBinding",
       "oldConsumers",
       "evidence",
       "next",
@@ -38,21 +93,36 @@
       },
       "installedVersion": {
         "type": "string",
-        "minLength": 1
+        "minLength": 1,
+        "pattern": "\\S"
       },
       "candidateVersion": {
         "type": [
           "string",
           "null"
         ],
-        "minLength": 1
+        "minLength": 1,
+        "pattern": "\\S"
       },
       "previousVersion": {
         "type": [
           "string",
           "null"
         ],
-        "minLength": 1
+        "minLength": 1,
+        "pattern": "\\S"
+      },
+      "installedBinding": {
+        "$ref": "#/$defs/binding",
+        "description": "Independent identity readback for the currently installed artifact or release, not a candidate or historical source."
+      },
+      "candidateBinding": {
+        "$ref": "#/$defs/binding",
+        "description": "Immutable candidate source or artifact identity, independently verified before qualification."
+      },
+      "rollbackBinding": {
+        "$ref": "#/$defs/binding",
+        "description": "Verified previous rollback artifact identity; native signed package or other artifact is sufficient, not necessarily Git history."
       },
       "oldConsumers": {
         "type": [
@@ -175,6 +245,59 @@
             },
             "candidateVersion": {
               "type": "string"
+            },
+            "installedBinding": {
+              "properties": {
+                "standing": {
+                  "const": "VERIFIED"
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "if": {
+          "properties": {
+            "candidateQualification": {
+              "const": "VERIFIED"
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "candidateVersion": {
+              "type": "string"
+            },
+            "candidateBinding": {
+              "properties": {
+                "standing": {
+                  "const": "VERIFIED"
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "if": {
+          "properties": {
+            "rollback": {
+              "const": "VERIFIED"
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "previousVersion": {
+              "type": "string"
+            },
+            "rollbackBinding": {
+              "properties": {
+                "standing": {
+                  "const": "VERIFIED"
+                }
+              }
             }
           }
         }
