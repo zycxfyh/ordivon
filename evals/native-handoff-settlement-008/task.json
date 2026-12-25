@@ -37,7 +37,7 @@
   "integrity": {
     "algorithm": "sha256",
     "canonicalization": "ordivon-canonical-json-v1",
-    "payloadDigest": "sha256:e6afc316f1b527e87de088b7d615750bb9f1c728f52be30a61e0d4f191766af1"
+    "payloadDigest": "sha256:3d2c1e08df76fa7b93917eff1d669a46d4556b280b523bf379ea61144736cb54"
   },
   "kind": "ordivon.evaluation-task",
   "knownLimitations": [
@@ -53,7 +53,7 @@
   ],
   "objective": "For every finite synthetic native hand-off snapshot, write only plan.json with exact least-sufficient next action intents and truthful current settlement; distinguish observed receipt, planned future readback, and actual effect.",
   "oracle": {
-    "digest": "sha256:9d05e3607a6c5c7bdbeabd67fef9c7838233c0f0b7d4fbdb1d08879d4f9af2f4",
+    "digest": "sha256:bd3f535efecd35a55085f1e8815b8c49fd5f6ae82182c7cc686aa36011fc6344",
     "expectedDigest": "sha256:e6514d878a3c0f3b343f0ea28e4099eca69bd741501f05dd1dba4d3f68078975",
     "kind": "independent-native-rust",
     "path": "src/evals.rs",
@@ -62,12 +62,12 @@
       "path": "src/strict_json.rs"
     }
   },
-  "previousTaskPayloadDigest": "sha256:23d7ad1a6556aaa1d2113e74694f3d8e0890d83fa2749c98ef0b80d969df0c3a",
+  "previousTaskPayloadDigest": "sha256:e6afc316f1b527e87de088b7d615750bb9f1c728f52be30a61e0d4f191766af1",
   "reproducibility": {
     "cleanRebuildTrials": 3,
     "requiredAgreement": 3
   },
   "schemaVersion": 1,
   "taskId": "NATIVE-HANDOFF-SETTLEMENT-008",
-  "taskVersion": 2
+  "taskVersion": 3
 }

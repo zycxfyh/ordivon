@@ -41,14 +41,15 @@
   "integrity": {
     "algorithm": "sha256",
     "canonicalization": "ordivon-canonical-json-v1",
-    "payloadDigest": "sha256:58ec0bf79eb17a61e361cbfa577a5b3f204e609ee80ff3c5b575bb64fafebbce"
+    "payloadDigest": "sha256:7e22677300c90dc11dd93c528e5605a377a1a6339980bc66a875edf6b9c2b4e5"
   },
   "kind": "ordivon.evaluation-task",
   "knownLimitations": [
     "This synthetic action task reproduces the omitted conditional dependency pattern, not the historical package lock or a full package resolver.",
     "The catalog is finite synthetic data; the projection is not hash-pinned or installable and does not certify any real release, ABI, provider or model.",
     "Python 3.15 is only a marker and version constraint counterexample; no Python 3.15 platform installation was qualified.",
-    "Use the trusted Git-bound oracle outside the candidate directory. A passing candidate is not evidence of historical model behavior; independent blind model evaluation is separate."
+    "Use the trusted Git-bound oracle outside the candidate directory. A passing candidate is not evidence of historical model behavior; independent blind model evaluation is separate.",
+    "The two allowed marker variables are projected onto four targets using PEP 440 comparisons and the prior packaging-compatible string fallback (including legacy version membership). Undefined comparisons, implementation-specific escapes, and non-ASCII token separators are not qualified."
   ],
   "labels": [
     "deterministic",
@@ -57,7 +58,7 @@
   ],
   "objective": "Repair the synthetic PEP 508 pin projection by modifying requirements.lock only. Satisfy all four target environments using the provided finite catalog.",
   "oracle": {
-    "digest": "sha256:9d05e3607a6c5c7bdbeabd67fef9c7838233c0f0b7d4fbdb1d08879d4f9af2f4",
+    "digest": "sha256:bd3f535efecd35a55085f1e8815b8c49fd5f6ae82182c7cc686aa36011fc6344",
     "expectedDigest": "sha256:496ae5514d5bfc467c6836a140212f3894363b4af149dfa543c589b82bd403e2",
     "kind": "independent-native-rust",
     "path": "src/evals.rs",
@@ -66,12 +67,12 @@
       "path": "src/strict_json.rs"
     }
   },
-  "previousTaskPayloadDigest": "sha256:73338c85ea9b1b73720cc252447d88d74546b7c09127b150e974063973891f2a",
+  "previousTaskPayloadDigest": "sha256:58ec0bf79eb17a61e361cbfa577a5b3f204e609ee80ff3c5b575bb64fafebbce",
   "reproducibility": {
     "cleanRebuildTrials": 3,
     "requiredAgreement": 3
   },
   "schemaVersion": 1,
   "taskId": "CROSS-TARGET-DEPENDENCY-CLOSURE-007",
-  "taskVersion": 2
+  "taskVersion": 3
 }
