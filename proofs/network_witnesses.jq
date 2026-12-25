@@ -1,28 +1,22 @@
-# Native Kani result. Successful assertions alone do not ensure reachable premises.
-(.verification_results.summary |
-  .status == "completed" and .total_harnesses == 3 and .executed == 3 and .successful == 3 and .failed == 0)
-and (.verification_results.results |
-  (map(.harness_id) | sort) == ["aggregate_empty", "aggregate_induction", "target_partition"]
-  and all(.[]; .status == "Success"))
-and ([.verification_results.results[].checks[] | select(.category == "cover")] as $covers |
-  all($covers[]; .status == "Satisfied")
-  and ($covers | map(.description) | sort) == ([
-    "witness.target.healthy",
-    "witness.target.degraded",
-    "witness.target.unknown",
-    "witness.target.age0.healthy",
-    "witness.target.age0.degraded",
-    "witness.target.age300.healthy",
-    "witness.target.age300.degraded",
-    "witness.target.stale",
-    "witness.target.future",
-    "witness.target.finite_inputs_overflow_age",
-    "witness.aggregate.empty",
-    "witness.aggregate.healthy",
-    "witness.aggregate.mixed_unknown",
-    "witness.aggregate.mixed_degraded",
-    "witness.aggregate.max_count_mixed",
-    "witness.aggregate.max_count_failure",
-    "witness.aggregate.max_count_unknown",
-    "witness.aggregate.max_count_healthy"
-  ] | sort))
+# Kani 0.69 native structured result (RFC 0015, schema 0.1.0).
+.schema_version == "0.1.0" and .run_state == "COMPLETE" and .outcome.kind == "COMPLETED"
+and (.summary | .total == 3 and .successful == 3 and .failed == 0
+    and .checks_total == .checks_success and .checks_total > 0
+    and .covers_total == 18 and .covers_satisfied == 18)
+and (.harness_selection | .exact == true and .matched_count == 3 and .unmatched_filters == []
+    and (.requested_filters | sort) == ["aggregate_empty","aggregate_induction","target_partition"])
+and (.configuration.checks | .assertion_reach_checks == true and .memory_safety == true
+    and .overflow == true and .unwinding == true and .undefined_function == true
+    and .prove_safety_only == false)
+and (.harnesses | (map(.name)|sort) == ["aggregate_empty","aggregate_induction","target_partition"]
+    and all(.[];
+        .outcome.kind == "COMPLETED" and .outcome.verdict == "SUCCESS"
+        and (.checks | .total > 0 and .success == .total and .failure == [] and .unreachable == []
+            and .undetermined == [] and .error == [] and .unknown == [] and .other == [])
+        and ({"aggregate_empty":1,"aggregate_induction":7,"target_partition":10} as $counts |
+            .name as $name |
+            ($counts[$name]) as $n |
+            .covers | .total == $n
+            and (.satisfied | sort) == ([range(1; $n + 1) | "\($name).cover.\(.)"] | sort)
+            and .unsatisfiable == [] and .unreachable == [] and .undetermined == []
+            and .error == [] and .unknown == [] and .other == [])))

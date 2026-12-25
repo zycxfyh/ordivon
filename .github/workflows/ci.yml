@@ -52,7 +52,7 @@ jobs:
         with:
           kani-version: latest
           command: kani
-          args: proofs/network_state.rs --output-format terse -Z unstable-options --export-json target/kani-receipt.json --exact --harness target_partition --harness aggregate_empty --harness aggregate_induction
+          args: proofs/network_state.rs --output-format terse -Z export-json --export-json target/kani-receipt.json --exact --harness target_partition --harness aggregate_empty --harness aggregate_induction
       - name: Require all named reachability witnesses
         run: jq -e -f proofs/network_witnesses.jq target/kani-receipt.json
   verify:
