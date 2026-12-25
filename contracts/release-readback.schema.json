@@ -93,21 +93,24 @@
       },
       "installedVersion": {
         "type": "string",
-        "minLength": 1
+        "minLength": 1,
+        "pattern": "\\S"
       },
       "candidateVersion": {
         "type": [
           "string",
           "null"
         ],
-        "minLength": 1
+        "minLength": 1,
+        "pattern": "\\S"
       },
       "previousVersion": {
         "type": [
           "string",
           "null"
         ],
-        "minLength": 1
+        "minLength": 1,
+        "pattern": "\\S"
       },
       "installedBinding": {
         "$ref": "#/$defs/binding",

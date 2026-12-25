@@ -75,6 +75,11 @@ class ReleaseReadbackTests(unittest.TestCase):
             "rollback-no-digest": {**independent, "rollbackBinding":binding("native:old-rollback", None, VERIFIED)},
         })
 
+        rejected.update({
+            f"blank-version-{field}": {**positive(), field:" \t\n"}
+            for field in ("installedVersion", "candidateVersion", "previousVersion")
+        })
+
         with tempfile.TemporaryDirectory() as directory:
             def write_cases(cases):
                 paths = set()
