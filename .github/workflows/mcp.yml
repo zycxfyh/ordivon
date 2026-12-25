@@ -61,6 +61,7 @@ jobs:
         run: |
           set -euo pipefail
           vendor="$RUNNER_TEMP/ordivon-codex"
+          if [ "$RUNNER_OS" = Windows ]; then vendor="$(cygpath -u "$vendor")"; fi
           mkdir -p "$vendor"
           if [ "$RUNNER_OS" = Windows ]; then
             binary=codex-x86_64-pc-windows-msvc.exe
