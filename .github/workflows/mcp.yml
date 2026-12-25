@@ -30,8 +30,9 @@ jobs:
           PYTHON_EXE: ${{ steps.python.outputs.python-path }}
         run: |
           uv venv --python "$PYTHON_EXE" --no-python-downloads .venv-mcp
-          uv pip sync --python .venv-mcp --require-hashes --only-binary :all: plugins/network/requirements-mcp.lock
+          uv pip sync --python .venv-mcp --require-hashes --only-binary :all: plugins/network/requirements-mcp.txt
           uv pip check --python .venv-mcp
+          uv pip install --python .venv-mcp --dry-run --offline --no-deps --require-hashes --only-binary :all: --constraint plugins/network/requirements-mcp.txt -r plugins/network/requirements-mcp.in
       - name: Exercise real synthetic stdio and require a passing test
         shell: bash
         run: |
