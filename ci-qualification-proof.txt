@@ -1,1 +1,2 @@
 Synthetic qualification marker only.
+Synthetic automatic merge qualification only.
