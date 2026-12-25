@@ -3,7 +3,7 @@
 
 use clap::Parser;
 use regex::Regex;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
@@ -28,7 +28,7 @@ pub struct Inputs {
     /// Effective settings selected by the actual Pi launcher.
     #[arg(long)]
     pub settings: PathBuf,
-    /// Fresh native get_available_models and get_state response envelopes, JSONL or - for stdin.
+    /// Ordered native catalog, state, available thinking levels and state-after from one isolated read-only Pi process, JSONL or - for stdin.
     #[arg(long)]
     pub pi_rpc: PathBuf,
     /// Output of orca-ide agent models --agent pi --json.
@@ -184,7 +184,8 @@ struct Counts {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Selection {
-    thinking_level: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    thinking_level: Option<String>,
     selected_model_matches_approved: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     selected_model: Option<String>,
@@ -252,18 +253,37 @@ fn array<'a>(o: &'a Value, k: &str) -> Observation<&'a Vec<Value>> {
 enum Command {
     GetAvailableModels,
     GetState,
+    GetAvailableThinkingLevels,
 }
+fn present<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+    value: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(value).map(Some)
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Envelope {
+struct WireEnvelope {
     id: String,
     #[serde(rename = "type")]
     kind: String,
     command: Command,
-    success: Value,
-    data: Value,
+    success: bool,
+    #[serde(default, deserialize_with = "present")]
+    data: Option<Value>,
+    #[serde(default, deserialize_with = "present")]
+    error: Option<String>,
 }
-type Responses = BTreeMap<Command, Option<Envelope>>;
+enum Payload {
+    Success(Value),
+    // Native command failure. Error strings may be private and are not emitted.
+    Failure,
+}
+struct Envelope {
+    command: Command,
+    payload: Payload,
+}
+type Responses = Vec<Envelope>;
 fn responses(path: &Path) -> Observation<Responses> {
     let bytes = read_bytes(Some(path))?;
     let mut ids = BTreeSet::new();
@@ -276,26 +296,36 @@ fn responses(path: &Path) -> Observation<Responses> {
         if !raw.is_object() || !raw["command"].is_string() {
             return Err(Problem::Input);
         }
-        let row: Envelope = serde_json::from_value(raw).map_err(|_| Problem::Input)?;
+        let row: WireEnvelope = serde_json::from_value(raw).map_err(|_| Problem::Input)?;
         if row.kind != "response" || blank(&row.id) || !ids.insert(row.id.clone()) {
             return Err(Problem::Input);
         }
-        // Two answers for one command are ambiguous, independently of the other command.
-        rows.entry(row.command)
-            .and_modify(|v| *v = None)
-            .or_insert(Some(row));
+        let payload = match (row.success, row.data, row.error) {
+            (true, Some(data), None) => Payload::Success(data),
+            (false, None, Some(_)) => Payload::Failure,
+            _ => return Err(Problem::Input),
+        };
+        // Preserve observed order for the selected-model state bracket.
+        rows.push(Envelope {
+            command: row.command,
+            payload,
+        });
     }
     Ok(rows)
 }
+fn response_data(r: &Envelope) -> Observation<&Value> {
+    match &r.payload {
+        Payload::Success(data) => Ok(data),
+        Payload::Failure => Err(Problem::Input),
+    }
+}
 fn rpc_data(rpc: &Responses, cmd: Command) -> Observation<&Value> {
-    let r = rpc
-        .get(&cmd)
-        .and_then(Option::as_ref)
-        .ok_or(Problem::Input)?;
-    if r.success.as_bool() != Some(true) {
+    let mut rows = rpc.iter().filter(|r| r.command == cmd);
+    let r = rows.next().ok_or(Problem::Input)?;
+    if rows.next().is_some() {
         return Err(Problem::Input);
     }
-    Ok(&r.data)
+    response_data(r)
 }
 
 type Ids = BTreeSet<String>;
@@ -369,40 +399,122 @@ fn compare(expected: &Ids, pi: &Capabilities, orca: &Ids) -> Claim<Counts> {
     })
 }
 
-fn valid_effort(e: &str) -> bool {
-    matches!(e, "off" | "minimal" | "low" | "medium" | "high" | "xhigh")
+// The selected model's native RPC reports its currently available levels.
+// No model family, provider-specific effort map, or vendor enum is copied here.
+fn available_efforts(rpc: &Responses) -> Observation<BTreeSet<&str>> {
+    let mut levels = BTreeSet::new();
+    for value in array(
+        rpc_data(rpc, Command::GetAvailableThinkingLevels)?,
+        "levels",
+    )? {
+        let level = value.as_str().ok_or(Problem::Input)?;
+        if level.is_empty() || NON_PRINTABLE.is_match(level) || !levels.insert(level) {
+            return Err(Problem::Input);
+        }
+    }
+    if levels.is_empty() {
+        return Err(Problem::Input);
+    }
+    Ok(levels)
 }
+
+#[derive(PartialEq, Eq)]
+struct Selected<'a> {
+    session_id: &'a str,
+    model: String,
+    effort: &'a str,
+    reasoning: bool,
+}
+
+fn fresh_selection(row: &Envelope) -> Observation<Option<Selected<'_>>> {
+    let state = response_data(row)?;
+    // Pi's --no-session omits sessionFile (some versions represent it as null).
+    // Neither form means an authenticated transcript, but a saved file does
+    // contradict the no-session contract.
+    let session_id = state
+        .get("sessionId")
+        .and_then(Value::as_str)
+        .filter(|id| !blank(id));
+    if state.get("isStreaming").ok_or(Problem::Input)?.as_bool() != Some(false)
+        || state.get("messageCount").ok_or(Problem::Input)?.as_i64() != Some(0)
+        || !state.get("sessionFile").is_none_or(Value::is_null)
+        || session_id.is_none()
+    {
+        return Ok(None);
+    }
+    let m = &state["model"];
+    Ok(Some(Selected {
+        session_id: session_id.ok_or(Problem::Input)?,
+        model: model_id(string(m, "provider")?, string(m, "id")?)?,
+        effort: string(state, "thinkingLevel")?,
+        reasoning: m
+            .get("reasoning")
+            .and_then(Value::as_bool)
+            .ok_or(Problem::Input)?,
+    }))
+}
+
 fn default_claim(
     a: &Inputs,
     rpc: &Responses,
     expected: Option<&Ids>,
     pi: Option<&Capabilities>,
 ) -> Observation<Claim<Selection>> {
-    let state = rpc_data(rpc, Command::GetState)?;
-    if state.get("isStreaming").ok_or(Problem::Input)?.as_bool() != Some(false)
-        || state.get("messageCount").ok_or(Problem::Input)?.as_i64() != Some(0)
-    {
+    let first = rpc
+        .iter()
+        .find(|r| r.command == Command::GetState)
+        .ok_or(Problem::Input)?;
+    let Some(before) = fresh_selection(first)? else {
         return Ok(Claim::new(Unestablished, "NOT_FRESH_STATE"));
+    };
+    let Ok(levels) = available_efforts(rpc) else {
+        return Ok(Claim::new(
+            Unestablished,
+            "AVAILABLE_THINKING_LEVELS_UNAVAILABLE",
+        ));
+    };
+
+    // Available levels are specific to the active model; Pi's response does
+    // not carry a model ID. Qualify only an ordered bracket from the caller's
+    // isolated read-only process, not an arbitrary pair of state samples.
+    // This validates supplied observations, not process provenance or ABA isolation.
+    let [catalog, state_before, native_levels, state_after] = rpc.as_slice() else {
+        return Ok(Claim::new(
+            Unestablished,
+            "THINKING_LEVEL_STATE_BRACKET_UNAVAILABLE",
+        ));
+    };
+    if [
+        catalog.command,
+        state_before.command,
+        native_levels.command,
+        state_after.command,
+    ] != [
+        Command::GetAvailableModels,
+        Command::GetState,
+        Command::GetAvailableThinkingLevels,
+        Command::GetState,
+    ] {
+        return Ok(Claim::new(
+            Unestablished,
+            "THINKING_LEVEL_STATE_BRACKET_UNAVAILABLE",
+        ));
+    }
+    if fresh_selection(state_after).ok().flatten().as_ref() != Some(&before) {
+        return Ok(Claim::new(Unestablished, "THINKING_LEVEL_STATE_CHANGED"));
     }
     let settings = document(Some(&a.settings))?;
-    let m = &state["model"];
-    let selected = model_id(string(m, "provider")?, string(m, "id")?)?;
     let configured = model_id(
         string(&settings, "defaultProvider")?,
         string(&settings, "defaultModel")?,
     )?;
-    let effort = string(state, "thinkingLevel")?;
     let configured_effort = string(&settings, "defaultThinkingLevel")?;
-    let reasoning = m
-        .get("reasoning")
-        .and_then(Value::as_bool)
-        .ok_or(Problem::Input)?;
-    if ![effort, configured_effort, &a.approved_effort]
-        .into_iter()
-        .all(valid_effort)
-    {
-        return Err(Problem::Input);
-    }
+    let Selected {
+        model: selected,
+        effort,
+        reasoning,
+        ..
+    } = before;
     let expected = expected.ok_or(Problem::Input)?;
     let pi = pi.ok_or(Problem::Input)?;
     let approved = selected == a.approved_default;
@@ -411,11 +523,15 @@ fn default_claim(
         && selected == configured
         && effort == configured_effort
         && effort == a.approved_effort
+        && levels.contains(effort)
         && pi.get(&selected) == Some(&reasoning)
-        && (reasoning || effort == "off");
+        && (reasoning || (effort == "off" && levels.len() == 1));
     Ok(
         Claim::matching(equal, "EXACT_FRESH_DEFAULT", "DEFAULT_MISMATCH").with(Selection {
-            thinking_level: effort.into(),
+            // A dynamically reported opaque value is not necessarily public.
+            // Disclose only the independently approved value.
+            thinking_level: (effort == a.approved_effort && levels.contains(effort))
+                .then(|| effort.to_owned()),
             selected_model_matches_approved: approved,
             selected_model: disclose.then_some(selected),
         }),

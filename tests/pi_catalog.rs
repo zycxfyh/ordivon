@@ -27,7 +27,9 @@ impl Fixture {
             settings: json!({"defaultProvider":"native-primary","defaultModel":"model-a","defaultThinkingLevel":"high","unrelated":SECRET}),
             rpc: vec![
                 json!({"id":"catalog","type":"response","command":"get_available_models","success":true,"data":{"models":[primary,secondary]}}),
-                json!({"id":"state","type":"response","command":"get_state","success":true,"data":{"model":primary,"thinkingLevel":"high","isStreaming":false,"messageCount":0,"sessionId":SECRET}}),
+                json!({"id":"state","type":"response","command":"get_state","success":true,"data":{"model":primary,"thinkingLevel":"high","isStreaming":false,"messageCount":0,"sessionFile":null,"sessionId":SECRET}}),
+                json!({"id":"efforts","type":"response","command":"get_available_thinking_levels","success":true,"data":{"levels":["off","minimal","low","medium","high","xhigh","max"]}}),
+                json!({"id":"state-after","type":"response","command":"get_state","success":true,"data":{"model":primary,"thinkingLevel":"high","isStreaming":false,"messageCount":0,"sessionId":SECRET}}),
             ],
             orca: json!({"ok":true,"result":{"models":[{"id":"native-primary/model-a"},{"id":"native-secondary/model-b"}]}}),
             router: Some(b"synthetic router artifact".to_vec()),
@@ -40,6 +42,11 @@ impl Fixture {
         }
     }
 
+    // Synthetic positives use a coherent before/after state; drift controls
+    // explicitly modify one of the two instead.
+    fn sync_after_state(&mut self) {
+        self.rpc[3]["data"] = self.rpc[1]["data"].clone();
+    }
     fn models(&mut self) -> &mut Vec<Value> {
         self.rpc[0]["data"]["models"].as_array_mut().unwrap()
     }
@@ -54,6 +61,7 @@ impl Fixture {
         self.settings["defaultProvider"] = json!("native-secondary");
         self.settings["defaultModel"] = json!("model-b");
         self.rpc[1]["data"]["model"] = self.rpc[0]["data"]["models"][1].clone();
+        self.sync_after_state();
     }
     fn run(&self, pipe: bool) -> (i32, Value) {
         let dir = tempfile::tempdir().unwrap();
@@ -136,6 +144,8 @@ fn accepts_non_reasoning_model_only_when_its_effort_is_off() {
     f.effort = "off".into();
     f.settings["defaultThinkingLevel"] = json!("off");
     f.rpc[1]["data"]["thinkingLevel"] = json!("off");
+    f.sync_after_state();
+    f.rpc[2]["data"]["levels"] = json!(["off"]);
     assert_eq!(f.run(true).0, 0);
 }
 
@@ -192,6 +202,7 @@ case!(settings_low, "default", "FAILED", "DEFAULT_MISMATCH", |f| {
 });
 case!(rpc_low, "default", "FAILED", "DEFAULT_MISMATCH", |f| {
     f.rpc[1]["data"]["thinkingLevel"] = json!("low");
+    f.sync_after_state();
 });
 case!(
     rpc_reasoning_disagrees,
@@ -200,6 +211,7 @@ case!(
     "DEFAULT_MISMATCH",
     |f| {
         f.rpc[1]["data"]["model"]["reasoning"] = json!(false);
+        f.sync_after_state();
     }
 );
 case!(
@@ -217,7 +229,7 @@ case!(
     "UNESTABLISHED",
     "DEFAULT_INPUT_UNAVAILABLE",
     |f| {
-        f.rpc.pop();
+        f.rpc.retain(|row| row["command"] != "get_state");
     }
 );
 case!(
@@ -255,13 +267,16 @@ case!(
     "CATALOG_INPUT_UNAVAILABLE",
     |f| {
         f.rpc[0]["success"] = json!(false);
+        let row = f.rpc[0].as_object_mut().unwrap();
+        row.remove("data");
+        row.insert("error".into(), json!(SECRET));
     }
 );
 case!(
     settings_invalid_effort,
     "default",
-    "UNESTABLISHED",
-    "DEFAULT_INPUT_UNAVAILABLE",
+    "FAILED",
+    "DEFAULT_MISMATCH",
     |f| {
         f.settings["defaultThinkingLevel"] = json!("other");
     }
@@ -490,6 +505,7 @@ case!(
     "DEFAULT_MISMATCH",
     |f| {
         f.rpc[1]["data"]["model"]["id"] = json!(SECRET);
+        f.sync_after_state();
     }
 );
 case!(
@@ -577,7 +593,10 @@ fn distinct_request_ids_do_not_make_duplicate_command_results_authoritative() {
     let (code, r) = f.run(true);
     assert_eq!(code, 2);
     assert_eq!(r["catalog"]["standing"], "VERIFIED");
-    assert_eq!(r["default"]["reason"], "DEFAULT_INPUT_UNAVAILABLE");
+    assert_eq!(
+        r["default"]["reason"],
+        "THINKING_LEVEL_STATE_BRACKET_UNAVAILABLE"
+    );
 }
 
 #[test]
@@ -677,4 +696,198 @@ fn malformed_policy_reports_first_observed_rule_in_original_order() {
         assert_eq!(status, code);
         assert_eq!(r["catalog"]["reason"], expected);
     }
+}
+
+#[test]
+fn selected_model_native_available_levels_replace_static_enum() {
+    for effort in ["max", "fixture-new-level"] {
+        let mut f = Fixture::new();
+        f.rpc[2]["data"]["levels"] = json!(["off", effort]);
+        f.effort = effort.into();
+        f.settings["defaultThinkingLevel"] = json!(effort);
+        f.rpc[1]["data"]["thinkingLevel"] = json!(effort);
+        f.sync_after_state();
+        let (code, report) = f.run(true);
+        assert_eq!(code, 0);
+        assert_eq!(report["default"]["standing"], "VERIFIED");
+        assert_eq!(report["default"]["thinkingLevel"], effort);
+        // Keeping the same claim while removing native support cannot qualify.
+        f.rpc[2]["data"]["levels"] = json!(["off"]);
+        let (code, report) = f.run(false);
+        assert_eq!(code, 1);
+        assert_eq!(report["default"]["standing"], "FAILED");
+    }
+}
+
+#[test]
+fn two_response_legacy_input_is_not_dynamic_effort_evidence() {
+    let mut f = Fixture::new();
+    f.rpc.truncate(2);
+    let (code, report) = f.run(false);
+    assert_eq!(code, 2);
+    assert_eq!(report["catalog"]["standing"], "VERIFIED");
+    assert_eq!(report["router"]["standing"], "VERIFIED");
+    assert_eq!(report["default"]["standing"], "UNESTABLISHED");
+    assert_eq!(
+        report["default"]["reason"],
+        "AVAILABLE_THINKING_LEVELS_UNAVAILABLE"
+    );
+}
+
+#[test]
+fn malformed_or_ambiguous_native_levels_do_not_qualify() {
+    for levels in [
+        json!([]),
+        json!(null),
+        json!(["high", false]),
+        json!(["high", "high"]),
+        json!(["high", " "]),
+        json!(["high", "bad\0level"]),
+    ] {
+        let mut f = Fixture::new();
+        f.rpc[2]["data"]["levels"] = levels;
+        let (code, report) = f.run(false);
+        assert_eq!(code, 2);
+        assert_eq!(report["catalog"]["standing"], "VERIFIED");
+        assert_eq!(
+            report["default"]["reason"],
+            "AVAILABLE_THINKING_LEVELS_UNAVAILABLE"
+        );
+    }
+    let mut f = Fixture::new();
+    f.rpc[2]["success"] = json!(false);
+    let row = f.rpc[2].as_object_mut().unwrap();
+    row.remove("data");
+    row.insert("error".into(), json!(SECRET));
+    let (code, report) = f.run(false);
+    assert_eq!(code, 2);
+    assert_eq!(report["catalog"]["standing"], "VERIFIED");
+    assert_eq!(
+        report["default"]["reason"],
+        "AVAILABLE_THINKING_LEVELS_UNAVAILABLE"
+    );
+    assert_eq!(report["router"]["standing"], "VERIFIED");
+    let mut f = Fixture::new();
+    let mut extra = f.rpc[2].clone();
+    extra["id"] = json!("other-levels");
+    extra["data"]["levels"] = json!(["off"]);
+    f.rpc.push(extra);
+    let (code, report) = f.run(false);
+    assert_eq!(code, 2);
+    assert_eq!(report["catalog"]["standing"], "VERIFIED");
+    assert_eq!(
+        report["default"]["reason"],
+        "AVAILABLE_THINKING_LEVELS_UNAVAILABLE"
+    );
+}
+
+#[test]
+fn an_unexpected_dynamic_level_is_not_echoed_as_private_data() {
+    let mut f = Fixture::new();
+    f.rpc[1]["data"]["thinkingLevel"] = json!(SECRET);
+    f.sync_after_state();
+    f.rpc[2]["data"]["levels"] = json!(["off", "high", SECRET]);
+    let (code, report) = f.run(true);
+    assert_eq!(code, 1);
+    assert_eq!(report["default"]["standing"], "FAILED");
+    assert!(report["default"].get("thinkingLevel").is_none());
+}
+
+case!(
+    rpc_empty_saved_session_is_not_no_session,
+    "default",
+    "UNESTABLISHED",
+    "NOT_FRESH_STATE",
+    |f| {
+        f.rpc[1]["data"]["sessionFile"] = json!(SECRET);
+    }
+);
+case!(
+    rpc_missing_session_id_is_not_fresh,
+    "default",
+    "UNESTABLISHED",
+    "NOT_FRESH_STATE",
+    |f| {
+        f.rpc[1]["data"]
+            .as_object_mut()
+            .unwrap()
+            .remove("sessionId");
+    }
+);
+
+#[test]
+fn valid_thinking_levels_must_be_between_unchanged_state_observations() {
+    let mut f = Fixture::new();
+    f.rpc.pop();
+    let (code, r) = f.run(false);
+    assert_eq!(code, 2);
+    assert_eq!(r["catalog"]["standing"], "VERIFIED");
+    assert_eq!(
+        r["default"]["reason"],
+        "THINKING_LEVEL_STATE_BRACKET_UNAVAILABLE"
+    );
+
+    let mut f = Fixture::new();
+    f.rpc.swap(2, 3);
+    let (code, r) = f.run(false);
+    assert_eq!(code, 2);
+    assert_eq!(r["catalog"]["standing"], "VERIFIED");
+    assert_eq!(
+        r["default"]["reason"],
+        "THINKING_LEVEL_STATE_BRACKET_UNAVAILABLE"
+    );
+
+    for (field, value) in [
+        ("sessionId", json!("other-session")),
+        ("sessionFile", json!(SECRET)),
+        ("thinkingLevel", json!("off")),
+        ("messageCount", json!(1)),
+        ("isStreaming", json!(true)),
+        (
+            "model",
+            json!({"id":"another","provider":"native-primary","reasoning":true}),
+        ),
+        (
+            "model",
+            json!({"id":"model-a","provider":"another","reasoning":true}),
+        ),
+        (
+            "model",
+            json!({"id":"model-a","provider":"native-primary","reasoning":false}),
+        ),
+    ] {
+        let mut f = Fixture::new();
+        f.rpc[3]["data"][field] = value;
+        let (code, r) = f.run(false);
+        assert_eq!(code, 2, "{field}");
+        assert_eq!(r["catalog"]["standing"], "VERIFIED");
+        assert_eq!(r["default"]["reason"], "THINKING_LEVEL_STATE_CHANGED");
+    }
+}
+
+#[test]
+fn native_failure_and_success_payloads_are_mutually_exclusive() {
+    for success in [true, false] {
+        let mut f = Fixture::new();
+        f.rpc[2]["success"] = json!(success);
+        f.rpc[2]["error"] = json!(SECRET);
+        // Both error and data is not a genuine native response shape.
+        let (code, r) = f.run(false);
+        assert_eq!(code, 2);
+        assert_eq!(r["catalog"]["standing"], "UNESTABLISHED");
+    }
+}
+
+#[test]
+fn nonreasoning_native_model_cannot_have_a_reasoning_level_list() {
+    let mut f = Fixture::new();
+    f.secondary();
+    f.effort = "off".into();
+    f.settings["defaultThinkingLevel"] = json!("off");
+    f.rpc[1]["data"]["thinkingLevel"] = json!("off");
+    f.sync_after_state();
+    f.rpc[2]["data"]["levels"] = json!(["off", "high"]);
+    let (code, r) = f.run(false);
+    assert_eq!(code, 1);
+    assert_eq!(r["default"]["standing"], "FAILED");
 }
