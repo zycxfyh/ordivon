@@ -1,0 +1,51 @@
+name: Native MCP protocol
+on:
+  workflow_call:
+    inputs:
+      runner:
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  protocol:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: python
+        with:
+          python-version: '3.14.7'
+          architecture: x64
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
+          enable-cache: false
+      - name: Install reviewed wheel-only hash-lock
+        shell: bash
+        env:
+          PYTHON_EXE: ${{ steps.python.outputs.python-path }}
+        run: |
+          uv venv --python "$PYTHON_EXE" --no-python-downloads .venv-mcp
+          uv pip sync --python .venv-mcp --require-hashes --only-binary :all: plugins/network/requirements-mcp.lock
+          uv pip check --python .venv-mcp
+      - name: Exercise real synthetic stdio and require a passing test
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            python_exe=.venv-mcp/Scripts/python.exe
+          else
+            python_exe=.venv-mcp/bin/python
+          fi
+          "$python_exe" -B - <<'PY'
+          import sys
+          import unittest
+
+          suite = unittest.defaultTestLoader.discover("plugins/network/tests")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          sys.exit(not (result.testsRun > 0 and result.wasSuccessful()
+                        and not result.skipped and not result.expectedFailures))
+          PY

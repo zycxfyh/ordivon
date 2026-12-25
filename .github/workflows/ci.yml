@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 jobs:
-  verify:
+  core:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -20,3 +20,24 @@ jobs:
           python3 -m venv .venv
           .venv/bin/python -m pip install --disable-pip-version-check check-jsonschema==0.40.0 pytest==9.2.0
           PATH="$PWD/.venv/bin:$PATH" pytest tests -v
+  mcp_linux:
+    uses: ./.github/workflows/mcp.yml
+    with:
+      runner: ubuntu-latest
+  mcp_windows:
+    uses: ./.github/workflows/mcp.yml
+    with:
+      runner: windows-latest
+  verify:
+    if: ${{ always() }}
+    needs: [core, mcp_linux, mcp_windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require all three independent successes
+        env:
+          CORE: ${{ needs.core.result }}
+          MCP_LINUX: ${{ needs.mcp_linux.result }}
+          MCP_WINDOWS: ${{ needs.mcp_windows.result }}
+        run: |
+          test "$CORE" = success && test "$MCP_LINUX" = success && test "$MCP_WINDOWS" = success
