@@ -24,7 +24,7 @@
             "string",
             "null"
           ],
-          "pattern": "^(?:sha256:[0-9a-f]{64}|git:[0-9a-f]{40}|git:[0-9a-f]{64})(?![\\s\\S])"
+          "pattern": "^(?:sha256:[0-9a-f]{64}|sha512:[0-9a-f]{128}|git:[0-9a-f]{40}|git:[0-9a-f]{64})(?![\\s\\S])"
         },
         "standing": {
           "enum": [

@@ -46,6 +46,7 @@ class ReleaseReadbackTests(unittest.TestCase):
             "nullable-before-activation": nullable,
             "candidate-and-rollback-independent-of-old-installed-source": independent,
             "sha256-git-object-id": {**positive(), "candidateBinding":binding("git:demo/sha256-repo", "git:"+"d"*64, VERIFIED)},
+            "installed-npm-sha512": {**nullable, "installedBinding":binding("npm:demo@2", "sha512:"+"a"*128, VERIFIED)},
         }
         rejected = {
             f"retirement-{field}-{bad}": {**positive(), field: bad}
@@ -67,6 +68,8 @@ class ReleaseReadbackTests(unittest.TestCase):
             "digest-trailing-newline": {**independent, "candidateBinding":binding("git:demo/source", "git:"+"a"*40+"\n", VERIFIED)},
             "digest-field-omitted": {**independent, "candidateBinding":{"reference":"git:demo/source", "standing":VERIFIED}},
             "digest-wrong-algorithm": {**independent, "candidateBinding":binding("native:demo", "md5:"+"a"*32, VERIFIED)},
+            "sha512-wrong-length": {**nullable, "installedBinding":binding("npm:demo@2", "sha512:"+"a"*127, VERIFIED)},
+            "sha512-trailing-newline": {**nullable, "installedBinding":binding("npm:demo@2", "sha512:"+"a"*128+"\n", VERIFIED)},
             "reference-whitespace": {**independent, "candidateBinding":binding("  ", "sha256:"+"a"*64, VERIFIED)},
             "activation-without-independent-installed-binding": {**pending, "installedBinding":binding("native:installed/demo-2", None, "FAILED")},
             "standalone-rollback-no-version": {**independent, "previousVersion":None},
