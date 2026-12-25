@@ -1,6 +1,7 @@
 //! Independent vendor CLI discovery; requires an explicitly selected installed Pi binary.
-//! No provider, session, project trust grant, or persistent MCP registration is involved.
+//! No real provider, persisted session, project trust grant, or persistent MCP registration.
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{
     env, fs,
     net::TcpListener,
@@ -9,7 +10,11 @@ use std::{
     time::Duration,
 };
 use tempfile::TempDir;
-use tokio::{process::Command, time::timeout};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    process::Command,
+    time::timeout,
+};
 
 const VENDOR_CLI: &str = "ORDIVON_PI_VENDOR_CLI";
 const TOOL: &str = "network_readout";
@@ -48,11 +53,10 @@ impl Context {
         .unwrap();
     }
 
-    async fn discover(&self) -> Output {
+    fn command(&self) -> Command {
         let home = self.temp.path().join("home");
         let mut cmd = Command::new(&self.vendor);
-        cmd.args(["mcp", "list", "--json"])
-            .current_dir(self.temp.path().join("project"))
+        cmd.current_dir(self.temp.path().join("project"))
             .env_clear()
             .env("HOME", &home)
             .env("USERPROFILE", &home)
@@ -67,7 +71,6 @@ impl Context {
                 self.temp.path().join("agent"),
             )
             .env("PI_OFFLINE", "1")
-            .stdin(Stdio::null())
             .kill_on_drop(true);
         // Runtime path/system variables only: never pass API credentials or provider settings.
         for name in ["PATH", "SystemRoot", "ComSpec", "SystemDrive", "PATHEXT"] {
@@ -75,10 +78,198 @@ impl Context {
                 cmd.env(name, value);
             }
         }
-        timeout(Duration::from_secs(15), cmd.output())
-            .await
-            .expect("bounded native Pi discovery")
-            .expect("launch explicitly selected Pi CLI")
+        cmd
+    }
+
+    async fn discover(&self) -> Output {
+        timeout(
+            Duration::from_secs(15),
+            self.command()
+                .args(["mcp", "list", "--json"])
+                .stdin(Stdio::null())
+                .output(),
+        )
+        .await
+        .expect("bounded native Pi discovery")
+        .expect("launch explicitly selected Pi CLI")
+    }
+
+    fn configure_model(&self, port: u16, supports_max: bool) {
+        let mut levels = json!({"xhigh":"xhigh"});
+        if supports_max {
+            levels["max"] = json!("max");
+        }
+        let models = json!({"providers":{"fixture":{
+            "baseUrl":format!("http://127.0.0.1:{port}/v1"),
+            "api":"openai-completions","apiKey":"synthetic-dummy",
+            "models":[{"id":"model-a","name":"Fixture","reasoning":true,"thinkingLevelMap":levels}]
+        }}});
+        let settings = json!({"defaultProvider":"fixture","defaultModel":"model-a","defaultThinkingLevel":"max"});
+        fs::write(
+            self.temp.path().join("agent/models.json"),
+            serde_json::to_vec(&models).unwrap(),
+        )
+        .unwrap();
+        fs::write(
+            self.temp.path().join("agent/settings.json"),
+            serde_json::to_vec(&settings).unwrap(),
+        )
+        .unwrap();
+    }
+
+    // Use one precise isolated vendor process. Send only read requests, each
+    // after receiving the previous response, with distinct correlated IDs.
+    // The final get_state brackets the native levels observation; pass all
+    // four untouched replies to the actual Rust readback contract.
+    async fn native_effort_evidence(&self) -> (Vec<u8>, Value, Value) {
+        let mut cmd = self.command();
+        cmd.args([
+            "--offline",
+            "--no-session",
+            "--mode",
+            "rpc",
+            "--no-extensions",
+            "--no-mcp",
+            "--no-approve",
+            "--no-skills",
+            "--no-prompt-templates",
+            "--no-context-files",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+        let mut child = cmd.spawn().expect("native Pi RPC process");
+        let mut stdin = child.stdin.take().unwrap();
+        let mut stdout = BufReader::new(child.stdout.take().unwrap());
+        timeout(Duration::from_secs(15), async {
+            let mut retained = Vec::new();
+            let mut before = None;
+            let mut observed_levels = None;
+            for (id, verb) in [
+                ("catalog", "get_available_models"),
+                ("state", "get_state"),
+                ("efforts", "get_available_thinking_levels"),
+                ("state-after", "get_state"),
+            ] {
+                let mut req = serde_json::to_vec(&json!({"id":id,"type":verb})).unwrap();
+                req.push(b'\n');
+                stdin.write_all(&req).await.unwrap();
+                stdin.flush().await.unwrap();
+                let mut line = Vec::new();
+                assert_ne!(
+                    stdout.read_until(b'\n', &mut line).await.unwrap(),
+                    0,
+                    "missing native response"
+                );
+                let row: Value = serde_json::from_slice(&line).expect("native JSONL response");
+                assert_eq!(row["id"], id, "response correlated with current request");
+                assert_eq!(row["type"], "response");
+                assert_eq!(row["command"], verb);
+                assert_eq!(row["success"], true, "native read request succeeded");
+                retained.extend_from_slice(&line);
+                let data = row["data"].clone();
+                match id {
+                    "catalog" => {
+                        let models = data["models"].as_array().expect("native model array");
+                        assert_eq!(models.len(), 1);
+                        assert_eq!(models[0]["provider"], "fixture");
+                        assert_eq!(models[0]["id"], "model-a");
+                    }
+                    "state" => {
+                        assert_eq!(data["messageCount"], 0);
+                        assert_eq!(data["isStreaming"], false);
+                        assert!(data["sessionFile"].is_null());
+                        assert!(data["sessionId"].as_str().is_some_and(|s| !s.is_empty()));
+                        assert_eq!(data["model"]["provider"], "fixture");
+                        assert_eq!(data["model"]["id"], "model-a");
+                        before = Some(data);
+                    }
+                    "efforts" => observed_levels = Some(data["levels"].clone()),
+                    "state-after" => {
+                        let original = before.as_ref().unwrap();
+                        for key in [
+                            "sessionId",
+                            "sessionFile",
+                            "model",
+                            "messageCount",
+                            "isStreaming",
+                            "thinkingLevel",
+                        ] {
+                            assert_eq!(
+                                data[key], original[key],
+                                "unchanged selected model and session {key}"
+                            );
+                        }
+                    }
+                    _ => unreachable!(),
+                }
+            }
+            drop(stdin);
+            assert!(child.wait().await.expect("native Pi exit").success());
+            (retained, before.unwrap(), observed_levels.unwrap())
+        })
+        .await
+        .expect("bounded native Pi evidence collection")
+    }
+
+    async fn certify_native_effort(&self, rpc: &[u8]) -> (i32, Value) {
+        let root = self.temp.path();
+        // Route policy and Orca catalog are deliberately synthetic here.
+        // The native Pi messages and effective state are produced by the real vendor binary.
+        fs::write(
+            root.join("routes.json"),
+            serde_json::to_vec(&json!({"fixture":{"models":["model-a"]}})).unwrap(),
+        )
+        .unwrap();
+        fs::write(
+            root.join("orca.json"),
+            serde_json::to_vec(&json!({"ok":true,"result":{"models":[{"id":"fixture/model-a"}]}}))
+                .unwrap(),
+        )
+        .unwrap();
+        fs::write(root.join("rpc.jsonl"), rpc).unwrap();
+        let router = b"synthetic router";
+        fs::write(root.join("router"), router).unwrap();
+        let binding = json!({"reference":"synthetic:router","standing":"VERIFIED","digest":format!("sha256:{}",hex::encode(Sha256::digest(router)))});
+        fs::write(
+            root.join("binding.json"),
+            serde_json::to_vec(&binding).unwrap(),
+        )
+        .unwrap();
+        let output = timeout(
+            Duration::from_secs(15),
+            Command::new(env!("CARGO_BIN_EXE_pi_catalog_readback"))
+                .current_dir(root)
+                .args([
+                    "--routes",
+                    "routes.json",
+                    "--settings",
+                    "agent/settings.json",
+                    "--pi-rpc",
+                    "rpc.jsonl",
+                    "--orca-catalog",
+                    "orca.json",
+                    "--approved-default",
+                    "fixture/model-a",
+                    "--approved-effort",
+                    "max",
+                    "--router",
+                    "router",
+                    "--expected-router-binding",
+                    "binding.json",
+                ])
+                .stdin(Stdio::null())
+                .kill_on_drop(true)
+                .output(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(output.stderr.is_empty());
+        (
+            output.status.code().unwrap(),
+            serde_json::from_slice(&output.stdout).expect("actual native Rust readback"),
+        )
     }
 }
 fn report(out: &Output) -> Value {
@@ -136,4 +327,45 @@ async fn installed_pi_discovers_exact_native_rust_tool_and_detects_missing_binar
             .kind(),
         std::io::ErrorKind::WouldBlock
     );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn installed_pi_selects_native_max_or_reports_clamped_effort() {
+    for supports_max in [true, false] {
+        let ctx = Context::new();
+        // Reserve a provider endpoint, but a read-only catalog/state probe must
+        // never connect to it or invoke a model.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        ctx.configure_model(listener.local_addr().unwrap().port(), supports_max);
+        let (rpc, state, levels) = ctx.native_effort_evidence().await;
+        assert_eq!(
+            levels.as_array().unwrap().contains(&json!("max")),
+            supports_max
+        );
+        assert_eq!(
+            state["thinkingLevel"],
+            if supports_max { "max" } else { "xhigh" }
+        );
+        let (code, report) = ctx.certify_native_effort(&rpc).await;
+        assert_eq!(code, if supports_max { 0 } else { 1 }, "{report}");
+        assert_eq!(report["catalog"]["standing"], "VERIFIED");
+        assert_eq!(
+            report["default"]["standing"],
+            if supports_max { "VERIFIED" } else { "FAILED" }
+        );
+        if supports_max {
+            assert_eq!(report["default"]["thinkingLevel"], "max");
+        }
+        assert_eq!(report["router"]["standing"], "VERIFIED");
+        assert_eq!(report["providerBinding"], "NOT_EVALUATED");
+        // Native provider dialog never occurred.
+        listener.set_nonblocking(true).unwrap();
+        assert_eq!(
+            listener
+                .accept()
+                .expect_err("no model provider invocation")
+                .kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
 }
