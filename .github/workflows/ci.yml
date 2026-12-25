@@ -3,11 +3,33 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 4 * * *'
   merge_group:
     types: [checks_requested]
 permissions:
   contents: read
 jobs:
+  dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Reject newly vulnerable dependencies in every scope
+        if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: low
+          fail-on-scopes: runtime, development, unknown
+      - run: rustup update stable --no-self-update
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        with:
+          tool: cargo-deny
+      - name: Audit the full locked graph against RustSec
+        run: cargo +stable deny --locked --all-features check advisories -D warnings
   core:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -57,15 +79,18 @@ jobs:
         run: jq -e -f proofs/network_witnesses.jq target/kani-receipt.json
   verify:
     if: ${{ always() }}
-    needs: [core, mcp_linux, mcp_windows, formal]
+    needs: [dependencies, core, mcp_linux, mcp_windows, formal]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Require all four independent successes
+      - name: Require all five independent successes
         env:
+          DEPENDENCIES: ${{ needs.dependencies.result }}
           CORE: ${{ needs.core.result }}
           MCP_LINUX: ${{ needs.mcp_linux.result }}
           MCP_WINDOWS: ${{ needs.mcp_windows.result }}
           FORMAL: ${{ needs.formal.result }}
         run: |
-          test "$CORE" = success && test "$MCP_LINUX" = success && test "$MCP_WINDOWS" = success && test "$FORMAL" = success
+          for result in "$DEPENDENCIES" "$CORE" "$MCP_LINUX" "$MCP_WINDOWS" "$FORMAL"; do
+            test "$result" = success || exit 1
+          done

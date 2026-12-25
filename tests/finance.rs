@@ -1,6 +1,5 @@
 use bigdecimal::BigDecimal;
-use chrono::NaiveDate;
-use ordivon::finance::{AdmittedCloseSeries, admit_adjusted_close_csv};
+use ordivon::finance::{AdmittedCloseSeries, Date, admit_adjusted_close_csv};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::str::FromStr;
@@ -8,7 +7,7 @@ use std::str::FromStr;
 fn digest(raw: &[u8]) -> String {
     hex::encode(Sha256::digest(raw))
 }
-fn day(s: &str) -> NaiveDate {
+fn day(s: &str) -> Date {
     s.parse().unwrap()
 }
 fn symbols() -> BTreeSet<String> {
@@ -94,6 +93,30 @@ fn dates_strictly_increasing_and_canonical() {
         );
     }
 }
+#[test]
+fn civil_dates_preserve_the_source_calendar_and_year_bounds() {
+    let prefix = "Date,ALPHA,BETA\n0001-01-01,1,2\n2000-01-03,1,2\n2000-01-05,3,4\n";
+    let valid = format!("{prefix}2000-02-29,5,6\n9999-12-31,7,8\n");
+    assert_eq!(
+        admit(valid.as_bytes()).unwrap().last_source_row,
+        day("9999-12-31")
+    );
+    for invalid in [
+        "2100-02-29",
+        "2000-01-06T00:00:00",
+        "2000-01-06 ",
+        "+010000-01-01",
+    ] {
+        assert!(
+            admit(format!("{prefix}{invalid},5,6\n").as_bytes()).is_err(),
+            "{invalid}"
+        );
+    }
+    // Dates outside the replay window still need validation, even before year one.
+    let zero_year = valid.replace("0001-01-01", "0000-01-01");
+    assert!(admit(zero_year.as_bytes()).is_err());
+}
+
 #[test]
 fn missing_first_or_last_prices_cannot_qualify() {
     for raw in [

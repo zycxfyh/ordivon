@@ -3,12 +3,21 @@ updates:
   - package-ecosystem: "cargo"
     directory: "/"
     schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 1
+      interval: "cron"
+      cronjob: "17 3 * * *"
+    open-pull-requests-limit: 10
     allow:
-      - dependency-type: "all"
+      - dependency-type: "all" # Include transitive lockfile updates.
+    versioning-strategy: increase-if-necessary
+    groups:
+      cargo-compatible:
+        update-types: ["minor", "patch"]
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 1
+      interval: "cron"
+      cronjob: "47 3 * * *"
+    open-pull-requests-limit: 10
+    groups:
+      actions-compatible:
+        update-types: ["minor", "patch"]
