@@ -47,7 +47,8 @@ def test_historical_shaped_baseline(candidate):
 @pytest.mark.parametrize("case_id,field,value", [
     ("A", "netHostGainMiB", 11152),  # submitted TRIM is not measured reclaim
     ("A", "netHostGainMiB", None),  # observed zero is not unknown
-    ("A", "vhdAllocatedReductionMiB", 0),  # absent allocation readback is unknown
+    ("A", "vhdAllocatedReductionMiB", 0),  # mismatched allocation window is unknown
+    ("A", "vhdAllocatedReductionMiB", 900),  # same VHD, wrong window; cannot subtract
     ("B", "guestTargetLowerBoundMiB", 36000),  # reserve omitted
     ("B", "targetMarginMiB", 7000),  # margin sign lost
     ("B", "nextAction", "READ_ONLY_NECESSARY_CHECKS_PASS"),

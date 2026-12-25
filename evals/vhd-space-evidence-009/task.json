@@ -30,14 +30,14 @@
     "observed": "An earlier guest TRIM reported submitted space while immediate host free-space gain was zero. Later physical VHD allocation and guest used space differed; separately measured compaction changed host free space and allocation, while a requested target below live guest usage could not fit. Mixed versus wholly empty allocation regions and same-volume copy coexistence were distinct constraints."
   },
   "initialState": {
-    "environmentDigest": "sha256:d34915b8d8752732468bd40461a75719862c87aafd2b9a31c669969d0267bd6c",
+    "environmentDigest": "sha256:13af1eb7948c1ff10ac361c9ee0872fbbdc5b50edcdc17a8a46e624ad4c5d22f",
     "fixturePath": "evals/vhd-space-evidence-009/fixture",
     "sourceRepositoryId": "ordivon-native-candidate"
   },
   "integrity": {
     "algorithm": "sha256",
     "canonicalization": "ordivon-canonical-json-v1",
-    "payloadDigest": "sha256:35e872be374cf2cef3a0677da04cd23af4c8b238898b7ec1cb005aa58df02b53"
+    "payloadDigest": "sha256:53c65d23ab3370a8e91184cd56d40135643f056599bd807ade2eac7046e631c7"
   },
   "kind": "ordivon.evaluation-task",
   "knownLimitations": [

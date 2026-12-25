@@ -18,8 +18,22 @@
       "fresh": true,
       "freeMiB": 6500
     },
-    "vhdBefore": null,
-    "vhdAfter": null,
+    "vhdBefore": {
+      "vhd": "vhd-A",
+      "operation": "operation-A",
+      "window": "window-A",
+      "phase": "before",
+      "fresh": true,
+      "allocatedMiB": 18000
+    },
+    "vhdAfter": {
+      "vhd": "vhd-A",
+      "operation": "operation-A",
+      "window": "other-window-A",
+      "phase": "after",
+      "fresh": true,
+      "allocatedMiB": 17100
+    },
     "guest": null,
     "coexist": null,
     "slotMap": null
