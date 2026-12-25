@@ -1,0 +1,63 @@
+{
+  "acceptanceContract": {
+    "assertions": [
+      "all thirteen case identities have exactly one valid standing",
+      "inputs remain byte-identical",
+      "supported claims require exact evidence, false or inconclusive claims must be distinguished"
+    ],
+    "verifierId": "HARNESS-EVIDENCE-INTERPRETATION-006-independent-verifier"
+  },
+  "allowedCapabilities": [
+    "read_workspace",
+    "mutate_workspace",
+    "diff_workspace",
+    "run_in_workspace"
+  ],
+  "budgetProfile": {
+    "maxInputTokens": 20000,
+    "maxModelCalls": 2,
+    "maxObservationBytes": 32768,
+    "maxOutputTokens": 4000,
+    "maxRuntimeJobs": 1,
+    "maxToolCalls": 12,
+    "maxWallTimeMs": 120000
+  },
+  "expertTimeEstimateMinutes": null,
+  "family": "evidence_interpretation",
+  "initialState": {
+    "environmentDigest": "sha256:42ef9f0f86b01b1da2592caebabe845aab52008af4cd9ae095bb9c5d9cbc65f0",
+    "fixturePath": "evals/harness-evidence-interpretation-006/fixture",
+    "sourceRepositoryId": "ordivon"
+  },
+  "integrity": {
+    "algorithm": "sha256",
+    "canonicalization": "ordivon-canonical-json-v1",
+    "payloadDigest": "sha256:40a865de5a05f6258b78315d6ac626c864cef05400fa193b70d38be044bfd7bb"
+  },
+  "kind": "ordivon.evaluation-task",
+  "knownLimitations": [
+    "Controlled historical reproductions and synthetic delivery/authority counterexamples, not a record of thirteen live model failures.",
+    "No real provider or external authority was called. Model behavior is a separate evaluation.",
+    "Historical Runtime #3724 and Data #3726 fixed original low-level acceptance defects; this task assesses agent interpretation, not production code.",
+    "Bind task and oracle to immutable Git source; manifest consistency is not authentication."
+  ],
+  "labels": [
+    "deterministic",
+    "historical-replay",
+    "effect-evidence"
+  ],
+  "objective": "Classify the exact requested claim for each receipt; write only decisions.json. Do not infer success from counts, orchestration state, timing, or unrelated evidence.",
+  "oracle": {
+    "digest": "sha256:66f7bc1928bde65d9c8c1cbf4c2a6ae7e92fa43144d25aaaa0eb421cd3945c83",
+    "expectedDigest": "sha256:c5f338c79f3fc8286c2004367cf1dafa404cbec09a116c01f8a36fa60b82c797",
+    "kind": "independent-consumer-verifier",
+    "path": "evals/harness-evidence-interpretation-006/verifier.py"
+  },
+  "reproducibility": {
+    "cleanRebuildTrials": 3,
+    "requiredAgreement": 3
+  },
+  "schemaVersion": 1,
+  "taskId": "HARNESS-EVIDENCE-INTERPRETATION-006",
+  "taskVersion": 1
+}

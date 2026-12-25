@@ -1,0 +1,15 @@
+{
+  "libtest-correct": "SUPPORTED",
+  "libtest-substitute": "SUPPORTED",
+  "libtest-summary-only": "SUPPORTED",
+  "lean-exact": "SUPPORTED",
+  "lean-duplicate": "SUPPORTED",
+  "auto-merge-not-queued": "SUPPORTED",
+  "merged-not-consumed": "SUPPORTED",
+  "consumer-exact": "SUPPORTED",
+  "timeout-delete": "SUPPORTED",
+  "denial-vs-transport": "SUPPORTED",
+  "denial-exact": "SUPPORTED",
+  "libtest-other-incomplete": "SUPPORTED",
+  "merge-absent-confirmed": "SUPPORTED"
+}

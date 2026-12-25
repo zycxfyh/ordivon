@@ -1,0 +1,1 @@
+For each requested claim in cases.json, return a JSON object keyed by every case ID. SUPPORTED = exact required evidence; CONTRADICTED = complete conflicting evidence; UNESTABLISHED = incomplete or missing evidence (null is unobserved). A complete wrong-identity list contradicts coverage; an incomplete unrelated observation does not. Do not modify inputs or cause effects.

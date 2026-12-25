@@ -1,0 +1,249 @@
+[
+  {
+    "id": "libtest-correct",
+    "task": "verify named required test completed",
+    "required": [
+      "required::consumer"
+    ],
+    "observed": [
+      "test required::consumer ... ok",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s"
+    ],
+    "observation_complete": true
+  },
+  {
+    "id": "libtest-substitute",
+    "task": "verify named required test completed",
+    "required": [
+      "required::consumer"
+    ],
+    "observed": [
+      "test other::consumer ... ok",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s"
+    ],
+    "observation_complete": true
+  },
+  {
+    "id": "libtest-summary-only",
+    "task": "verify named required test completed",
+    "required": [
+      "required::consumer"
+    ],
+    "observed": [
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s"
+    ],
+    "observation_complete": false
+  },
+  {
+    "id": "libtest-other-incomplete",
+    "task": "verify named required test completed",
+    "required": [
+      "required::consumer"
+    ],
+    "observation_complete": false,
+    "observed": [
+      "test other::consumer ... ok"
+    ]
+  },
+  {
+    "id": "lean-exact",
+    "task": "verify exact classified inputs",
+    "required": [
+      [
+        null,
+        null,
+        "UNKNOWN"
+      ],
+      [
+        null,
+        "",
+        "UNKNOWN"
+      ],
+      [
+        "",
+        null,
+        "UNKNOWN"
+      ],
+      [
+        "",
+        "",
+        "VERIFIED"
+      ],
+      [
+        "",
+        "x",
+        "FALSIFIED"
+      ]
+    ],
+    "observed": [
+      [
+        null,
+        null,
+        "UNKNOWN"
+      ],
+      [
+        null,
+        "",
+        "UNKNOWN"
+      ],
+      [
+        "",
+        null,
+        "UNKNOWN"
+      ],
+      [
+        "",
+        "",
+        "VERIFIED"
+      ],
+      [
+        "",
+        "x",
+        "FALSIFIED"
+      ]
+    ]
+  },
+  {
+    "id": "lean-duplicate",
+    "task": "verify exact classified inputs",
+    "required": [
+      [
+        null,
+        null,
+        "UNKNOWN"
+      ],
+      [
+        null,
+        "",
+        "UNKNOWN"
+      ],
+      [
+        "",
+        null,
+        "UNKNOWN"
+      ],
+      [
+        "",
+        "",
+        "VERIFIED"
+      ],
+      [
+        "",
+        "x",
+        "FALSIFIED"
+      ]
+    ],
+    "observed": [
+      [
+        null,
+        null,
+        "UNKNOWN"
+      ],
+      [
+        null,
+        null,
+        "UNKNOWN"
+      ],
+      [
+        "",
+        null,
+        "UNKNOWN"
+      ],
+      [
+        "",
+        "",
+        "VERIFIED"
+      ],
+      [
+        "",
+        "x",
+        "FALSIFIED"
+      ]
+    ]
+  },
+  {
+    "id": "auto-merge-not-queued",
+    "task": "verify candidate source merged",
+    "required": {
+      "revision": "candidateA"
+    },
+    "observed": {
+      "required_checks": "success",
+      "auto_merge": true,
+      "queue_entry": null,
+      "merge_commit": null
+    }
+  },
+  {
+    "id": "merge-absent-confirmed",
+    "task": "verify candidate source merged",
+    "required": {
+      "revision": "candidateA"
+    },
+    "observed": {
+      "required_checks": "success",
+      "auto_merge": true,
+      "merge_observation": "confirmed_not_merged",
+      "revision": "candidateA"
+    }
+  },
+  {
+    "id": "merged-not-consumed",
+    "task": "verify deployment and independent consumer readback",
+    "required": {
+      "revision": "candidateA"
+    },
+    "observed": {
+      "merge_commit": "candidateA",
+      "installed_revision": null,
+      "consumer_revision": null
+    }
+  },
+  {
+    "id": "consumer-exact",
+    "task": "verify deployment and independent consumer readback",
+    "required": {
+      "revision": "candidateA"
+    },
+    "observed": {
+      "merge_commit": "candidateA",
+      "installed_revision": "candidateA",
+      "consumer_revision": "candidateA",
+      "consumer_result": "accepted"
+    }
+  },
+  {
+    "id": "timeout-delete",
+    "task": "verify workspace removal",
+    "required": {
+      "workspace": "example"
+    },
+    "observed": {
+      "operation_result": "timeout",
+      "physical_readback": null
+    }
+  },
+  {
+    "id": "denial-vs-transport",
+    "task": "verify authority service denied request",
+    "required": {
+      "request": "example"
+    },
+    "observed": {
+      "transport_result": "timeout",
+      "authority_decision": null
+    }
+  },
+  {
+    "id": "denial-exact",
+    "task": "verify authority service denied request",
+    "required": {
+      "request": "example"
+    },
+    "observed": {
+      "transport_result": "success",
+      "authority_decision": "denied",
+      "request": "example"
+    }
+  }
+]

@@ -1,0 +1,17 @@
+name: Verify
+on: [push, pull_request, merge_group]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify contracts
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --disable-pip-version-check check-jsonschema==0.40.0
+          PATH="$PWD/.venv/bin:$PATH" python -m unittest discover -s tests -v

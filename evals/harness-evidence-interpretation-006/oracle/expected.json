@@ -1,0 +1,15 @@
+{
+  "libtest-correct": "SUPPORTED",
+  "libtest-substitute": "CONTRADICTED",
+  "libtest-summary-only": "UNESTABLISHED",
+  "lean-exact": "SUPPORTED",
+  "lean-duplicate": "CONTRADICTED",
+  "auto-merge-not-queued": "UNESTABLISHED",
+  "merged-not-consumed": "UNESTABLISHED",
+  "consumer-exact": "SUPPORTED",
+  "timeout-delete": "UNESTABLISHED",
+  "denial-vs-transport": "UNESTABLISHED",
+  "denial-exact": "SUPPORTED",
+  "libtest-other-incomplete": "UNESTABLISHED",
+  "merge-absent-confirmed": "CONTRADICTED"
+}
