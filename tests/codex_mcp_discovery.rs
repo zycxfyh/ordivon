@@ -1,11 +1,12 @@
-//! Official Codex app-server discovery against the native Network MCP executable.
+//! Official Codex app-server discovery and invocation of the native Network MCP executable.
 //! No model turn, account, project trust grant, or persistent registration.
 use serde_json::{Value, json};
 use std::{
-    env, fs, io,
+    env, fs,
     net::TcpListener,
     path::{Path, PathBuf},
     process::Stdio,
+    thread,
     time::Duration,
 };
 use tempfile::TempDir;
@@ -15,12 +16,17 @@ use tokio::{
     time::timeout,
 };
 
+#[path = "support/network_prometheus.rs"]
+mod prometheus;
+use prometheus::{assert_no_connections, serve_prometheus};
+
 struct Context {
     temp: TempDir,
     vendor: PathBuf,
+    proxy_url: String,
 }
 impl Context {
-    fn new() -> Self {
+    fn new(provider_port: u16, proxy_port: u16) -> Self {
         let vendor =
             PathBuf::from(env::var_os("ORDIVON_CODEX_VENDOR_CLI").expect(
                 "select the existing official Codex CLI by absolute native executable path",
@@ -36,15 +42,31 @@ impl Context {
         // Even a platform keyring or startup update check must stay outside this probe.
         fs::write(
             temp.path().join("codex/config.toml"),
-            concat!(
-                "cli_auth_credentials_store = \"file\"\n",
-                "mcp_oauth_credentials_store = \"file\"\n",
-                "check_for_update_on_startup = false\n",
-                "[analytics]\nenabled = false\n",
+            format!(
+                concat!(
+                    "model_provider = \"ordivon_qualification_local\"\n",
+                    "cli_auth_credentials_store = \"file\"\n",
+                    "mcp_oauth_credentials_store = \"file\"\n",
+                    "check_for_update_on_startup = false\n",
+                    "[analytics]\nenabled = false\n",
+                    "[model_providers.ordivon_qualification_local]\n",
+                    "name = \"Isolated MCP qualification only\"\n",
+                    "base_url = \"http://127.0.0.1:{}/v1\"\n",
+                    "wire_api = \"responses\"\n",
+                    "requires_openai_auth = false\n",
+                    "supports_websockets = false\n",
+                    // Built-in MCP is separate from unrelated remote plugin discovery.
+                    "[features]\nplugins = false\n",
+                ),
+                provider_port
             ),
         )
         .unwrap();
-        Self { temp, vendor }
+        Self {
+            temp,
+            vendor,
+            proxy_url: format!("http://127.0.0.1:{proxy_port}"),
+        }
     }
     fn command(&self) -> Command {
         let home = self.temp.path().join("home");
@@ -56,11 +78,20 @@ impl Context {
             .env("TMP", self.temp.path())
             .env("TEMP", self.temp.path())
             .env("TMPDIR", self.temp.path())
-            .env("HTTP_PROXY", "http://127.0.0.1:1")
-            .env("HTTPS_PROXY", "http://127.0.0.1:1")
-            .env("ALL_PROXY", "http://127.0.0.1:1")
             .env("NO_PROXY", "127.0.0.1")
+            .env("no_proxy", "127.0.0.1")
             .kill_on_drop(true);
+        // The trap does not forward connections or return provider responses.
+        for name in [
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "ALL_PROXY",
+            "http_proxy",
+            "https_proxy",
+            "all_proxy",
+        ] {
+            cmd.env(name, &self.proxy_url);
+        }
         for name in [
             "HOME",
             "USERPROFILE",
@@ -136,7 +167,7 @@ async fn send(writer: &mut ChildStdin, request: Value) {
     writer.write_all(&line).await.unwrap();
     writer.flush().await.unwrap();
 }
-async fn receive(reader: &mut Lines<BufReader<ChildStdout>>, id: u64) -> Value {
+async fn receive_response(reader: &mut Lines<BufReader<ChildStdout>>, id: u64) -> Value {
     for _ in 0..64 {
         let reply: Value = serde_json::from_str(
             &reader
@@ -147,14 +178,36 @@ async fn receive(reader: &mut Lines<BufReader<ChildStdout>>, id: u64) -> Value {
         )
         .unwrap();
         if reply.get("id").and_then(Value::as_u64) == Some(id) {
-            assert!(
-                reply.get("error").is_none(),
-                "native app-server returned a JSON-RPC error"
-            );
-            return reply.get("result").expect("native RPC result").clone();
+            return reply;
         }
     }
     panic!("bounded native JSON-RPC response not discovered");
+}
+async fn receive(reader: &mut Lines<BufReader<ChildStdout>>, id: u64) -> Value {
+    let reply = receive_response(reader, id).await;
+    assert!(
+        reply.get("error").is_none(),
+        "native app-server returned a JSON-RPC error: {reply}"
+    );
+    reply.get("result").expect("native RPC result").clone()
+}
+async fn tool_call(
+    writer: &mut ChildStdin,
+    reader: &mut Lines<BufReader<ChildStdout>>,
+    id: u64,
+    thread_id: &str,
+    server: &str,
+    tool: &str,
+    args: Value,
+) -> Value {
+    send(
+        writer,
+        json!({"method":"mcpServer/tool/call","id":id,"params":{
+            "threadId":thread_id,"server":server,"tool":tool,"arguments":args
+        }}),
+    )
+    .await;
+    receive_response(reader, id).await
 }
 async fn inventory(
     writer: &mut ChildStdin,
@@ -175,11 +228,17 @@ async fn inventory(
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn installed_codex_discovers_native_tool_and_distinguishes_startup_failure() {
+async fn installed_codex_discovers_and_calls_native_tool_without_provider() {
     timeout(Duration::from_secs(30), async {
-        let ctx = Context::new();
-        ctx.assert_configured(&[]).await;
+        // Independent traps for all configured provider and proxy connections; neither forwards.
+        let provider = TcpListener::bind("127.0.0.1:0").unwrap();
+        let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let ctx = Context::new(
+            provider.local_addr().unwrap().port(),
+            proxy.local_addr().unwrap().port(),
+        );
+        ctx.assert_configured(&[]).await;
         let port = listener.local_addr().unwrap().port();
         let native = Path::new(env!("CARGO_BIN_EXE_network_mcp"));
         let missing = ctx.temp.path().join("nonexistent-native-mcp.exe");
@@ -238,6 +297,96 @@ async fn installed_codex_discovers_native_tool_and_distinguishes_startup_failure
                 .is_some_and(|s| !s.trim().is_empty())
         );
 
+        assert_no_connections(&listener, "discovery must not initiate a domain read");
+
+        // A native thread is needed for MCP tool invocation; do not start a model turn.
+        send(
+            &mut input,
+            json!({"method":"thread/start","id":4,"params":{
+                "ephemeral":true,"cwd":ctx.temp.path().join("project")
+            }}),
+        )
+        .await;
+        let thread_receipt = receive(&mut lines, 4).await;
+        assert_eq!(thread_receipt["thread"]["ephemeral"], true);
+        assert_eq!(thread_receipt["thread"]["status"]["type"], "idle");
+        let thread_id = thread_receipt["thread"]["id"]
+            .as_str()
+            .expect("native ephemeral thread ID");
+        assert!(!thread_id.is_empty());
+        assert_no_connections(&listener, "thread setup must not initiate a domain read");
+
+        let fixture = thread::spawn(move || serve_prometheus(listener, false));
+        let read = tool_call(
+            &mut input,
+            &mut lines,
+            5,
+            thread_id,
+            "ordivon_native",
+            "network_readout",
+            json!({"scope":"windows"}),
+        )
+        .await;
+        let (at, listener) = fixture.join().unwrap();
+        assert!(read.get("error").is_none());
+        let result = &read["result"];
+        assert_eq!(result["isError"], false);
+        assert_eq!(result["content"], json!([]));
+        assert_eq!(
+            result["structuredContent"],
+            json!({"schemaVersion":1,"scope":"windows","observedAt":at,
+            "maxAgeSeconds":300,"state":"DEGRADED","counts":{"healthy":2,"failed":1,"unknown":1}})
+        );
+        let validator = jsonschema::validator_for(&tool["outputSchema"]).unwrap();
+        assert!(validator.is_valid(&result["structuredContent"]));
+
+        for (id, tool_name, args, expected) in [
+            (
+                6,
+                "network_readout",
+                json!({"scope":{"windows":null}}),
+                "INVALID_ARGUMENTS",
+            ),
+            (
+                7,
+                "arbitrary_tool",
+                json!({"scope":"windows"}),
+                "UNKNOWN_TOOL",
+            ),
+        ] {
+            let bad = tool_call(
+                &mut input,
+                &mut lines,
+                id,
+                thread_id,
+                "ordivon_native",
+                tool_name,
+                args,
+            )
+            .await;
+            assert!(bad.get("error").is_none());
+            assert_eq!(bad["result"]["isError"], true);
+            assert!(bad["result"]["structuredContent"].is_null());
+            assert_eq!(bad["result"]["content"][0]["text"], expected);
+        }
+        let missing = tool_call(
+            &mut input,
+            &mut lines,
+            8,
+            thread_id,
+            "ordivon_missing",
+            "network_readout",
+            json!({"scope":"windows"}),
+        )
+        .await;
+        assert!(missing.get("result").is_none());
+        assert!(missing["error"]["code"].is_number());
+        assert!(
+            missing["error"]["message"]
+                .as_str()
+                .is_some_and(|s| !s.trim().is_empty())
+        );
+
         input.shutdown().await.unwrap();
         drop(input);
         assert!(
@@ -247,13 +396,17 @@ async fn installed_codex_discovers_native_tool_and_distinguishes_startup_failure
                 .expect("native app-server shutdown")
                 .success()
         );
-        listener.set_nonblocking(true).unwrap();
-        assert_eq!(
-            listener
-                .accept()
-                .expect_err("discovery must not initiate a domain read")
-                .kind(),
-            io::ErrorKind::WouldBlock
+        assert_no_connections(
+            &listener,
+            "one readout must make exactly three HTTP queries; negative calls may not make more",
+        );
+        assert_no_connections(
+            &provider,
+            "qualification must not contact even the isolated model provider",
+        );
+        assert_no_connections(
+            &proxy,
+            "unrelated vendor network traffic must remain disabled",
         );
     })
     .await

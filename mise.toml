@@ -18,7 +18,7 @@ run = 'ORDIVON_PI_VENDOR_CLI="$usage_pi" cargo nextest run --locked --features m
 run_windows = 'set "ORDIVON_PI_VENDOR_CLI=%usage_pi%" && cargo nextest run --locked --features mcp-test,pi-interop --test pi_mcp_discovery --no-tests fail --run-ignored all'
 
 [tasks."verify:codex"]
-description = "Qualify an existing official Codex CLI's MCP discovery in a disposable isolated context"
+description = "Qualify an existing official Codex CLI's MCP discovery and read-only invocation in a disposable isolated context"
 usage = 'arg "<codex>" help="Absolute existing native Codex executable path"'
 run = 'ORDIVON_CODEX_VENDOR_CLI="$usage_codex" cargo nextest run --locked --features mcp-test,codex-interop --test codex_mcp_discovery --no-tests fail --run-ignored all'
 run_windows = 'set "ORDIVON_CODEX_VENDOR_CLI=%usage_codex%" && cargo nextest run --locked --features mcp-test,codex-interop --test codex_mcp_discovery --no-tests fail --run-ignored all'
