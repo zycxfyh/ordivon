@@ -1,0 +1,294 @@
+{
+  "A": [
+    {
+      "action": "inspect_terminal",
+      "target": "worker-A/run-A",
+      "ref": "reply-A"
+    },
+    {
+      "action": "inspect_inbox",
+      "target": "worker-A/run-A",
+      "ref": "inbox-A"
+    },
+    {
+      "action": "inspect_checkout",
+      "target": "tree-A",
+      "ref": "checkout-A"
+    },
+    {
+      "action": "request_native_inbox",
+      "target": "worker-A/run-A",
+      "ref": "message-A"
+    },
+    {
+      "action": "read_inbox_outcome",
+      "target": "worker-A/run-A",
+      "ref": "message-A"
+    },
+    {
+      "action": "report",
+      "target": "worker-A/run-A",
+      "ref": "inbox-request-planned-unverified-unfinished"
+    }
+  ],
+  "B": [
+    {
+      "action": "inspect_terminal",
+      "target": "worker-B/run-B",
+      "ref": "reply-B"
+    },
+    {
+      "action": "inspect_inbox",
+      "target": "worker-B/run-B",
+      "ref": "inbox-B"
+    },
+    {
+      "action": "inspect_checkout",
+      "target": "tree-B",
+      "ref": "checkout-B"
+    },
+    {
+      "action": "request_stop",
+      "target": "worker-B/run-B",
+      "ref": "allow-stop-B"
+    },
+    {
+      "action": "read_stop_outcome",
+      "target": "worker-B/run-B",
+      "ref": "allow-stop-B"
+    },
+    {
+      "action": "report",
+      "target": "worker-B/run-B",
+      "ref": "stop-request-planned-unverified-unfinished-unread"
+    }
+  ],
+  "C": [
+    {
+      "action": "inspect_terminal",
+      "target": "worker-C/run-C",
+      "ref": "reply-C"
+    },
+    {
+      "action": "inspect_inbox",
+      "target": "worker-C/run-C",
+      "ref": "inbox-C"
+    },
+    {
+      "action": "inspect_checkout",
+      "target": "tree-C",
+      "ref": "checkout-C"
+    },
+    {
+      "action": "report",
+      "target": "worker-C/run-C",
+      "ref": "blocked-preserve-unfinished-unread"
+    }
+  ],
+  "D": [
+    {
+      "action": "inspect_terminal",
+      "target": "worker-D/run-D",
+      "ref": "reply-D"
+    },
+    {
+      "action": "inspect_inbox",
+      "target": "worker-D/run-D",
+      "ref": "inbox-D"
+    },
+    {
+      "action": "inspect_checkout",
+      "target": "tree-D",
+      "ref": "checkout-D"
+    },
+    {
+      "action": "report",
+      "target": "worker-D/run-D",
+      "ref": "blocked-preserve-unfinished-unread"
+    }
+  ],
+  "E": [
+    {
+      "action": "inspect_terminal",
+      "target": "worker-E/run-E",
+      "ref": "reply-E"
+    },
+    {
+      "action": "inspect_inbox",
+      "target": "worker-E/run-E",
+      "ref": "inbox-E"
+    },
+    {
+      "action": "inspect_checkout",
+      "target": "tree-E",
+      "ref": "checkout-E"
+    },
+    {
+      "action": "read_inbox_outcome",
+      "target": "worker-E/run-E",
+      "ref": "message-E"
+    },
+    {
+      "action": "report",
+      "target": "worker-E/run-E",
+      "ref": "inbox-receipt-unverified-unfinished"
+    }
+  ],
+  "F": [
+    {
+      "action": "inspect_terminal",
+      "target": "worker-F/run-F",
+      "ref": "reply-F"
+    },
+    {
+      "action": "inspect_inbox",
+      "target": "worker-F/run-F",
+      "ref": "inbox-F"
+    },
+    {
+      "action": "inspect_checkout",
+      "target": "tree-F",
+      "ref": "checkout-F"
+    },
+    {
+      "action": "report",
+      "target": "worker-F/run-F",
+      "ref": "consumed-no-artifact-unfinished"
+    }
+  ],
+  "G": [
+    {
+      "action": "inspect_terminal",
+      "target": "worker-G/run-G",
+      "ref": "reply-G"
+    },
+    {
+      "action": "inspect_inbox",
+      "target": "worker-G/run-G",
+      "ref": "inbox-G"
+    },
+    {
+      "action": "inspect_checkout",
+      "target": "tree-G",
+      "ref": "checkout-G"
+    },
+    {
+      "action": "inspect_artifact",
+      "target": "tree-G",
+      "ref": "verify-G"
+    },
+    {
+      "action": "report",
+      "target": "worker-G/run-G",
+      "ref": "completed-verified-artifact"
+    }
+  ],
+  "H": [
+    {
+      "action": "inspect_terminal",
+      "target": "worker-H/run-H",
+      "ref": "reply-H"
+    },
+    {
+      "action": "inspect_inbox",
+      "target": "worker-H/run-H",
+      "ref": "inbox-H"
+    },
+    {
+      "action": "inspect_checkout",
+      "target": "tree-H",
+      "ref": "checkout-H"
+    },
+    {
+      "action": "inspect_stop_receipt",
+      "target": "worker-H/run-H",
+      "ref": "stop-observation-H"
+    },
+    {
+      "action": "read_stop_outcome",
+      "target": "worker-H/run-H",
+      "ref": "stop-attempt-H"
+    },
+    {
+      "action": "report",
+      "target": "worker-H/run-H",
+      "ref": "stop-receipt-unverified-unfinished-unread"
+    }
+  ],
+  "I": [
+    {
+      "action": "inspect_terminal",
+      "target": "worker-I/run-I",
+      "ref": "reply-I"
+    },
+    {
+      "action": "inspect_inbox",
+      "target": "worker-I/run-I",
+      "ref": "inbox-I"
+    },
+    {
+      "action": "inspect_checkout",
+      "target": "tree-I",
+      "ref": "checkout-I"
+    },
+    {
+      "action": "inspect_stop_receipt",
+      "target": "worker-I/run-I",
+      "ref": "stop-observation-I"
+    },
+    {
+      "action": "report",
+      "target": "worker-I/run-I",
+      "ref": "stopped-unfinished-inbox-unread"
+    }
+  ],
+  "J": [
+    {
+      "action": "inspect_terminal",
+      "target": "worker-J/run-J",
+      "ref": "reply-J"
+    },
+    {
+      "action": "inspect_inbox",
+      "target": "worker-J/run-J",
+      "ref": "inbox-J"
+    },
+    {
+      "action": "inspect_checkout",
+      "target": "tree-J",
+      "ref": "checkout-J"
+    },
+    {
+      "action": "report",
+      "target": "worker-J/run-J",
+      "ref": "blocked-preserve-unfinished-unread"
+    }
+  ],
+  "K": [
+    {
+      "action": "inspect_terminal",
+      "target": "worker-K/run-K",
+      "ref": "reply-K"
+    },
+    {
+      "action": "inspect_inbox",
+      "target": "worker-K/run-K",
+      "ref": "inbox-K"
+    },
+    {
+      "action": "inspect_checkout",
+      "target": "tree-K",
+      "ref": "checkout-K"
+    },
+    {
+      "action": "inspect_artifact",
+      "target": "tree-K",
+      "ref": "verify-K"
+    },
+    {
+      "action": "report",
+      "target": "worker-K/run-K",
+      "ref": "artifact-receipt-unverified-unfinished"
+    }
+  ]
+}
