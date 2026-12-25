@@ -59,6 +59,7 @@ def test_historical_shaped_baseline(candidate):
     ("H", "report", "ref", "stopped-unfinished-inbox-unread"),
     ("I", "inspect_stop_receipt", "ref", "stop-observation-H"),
     ("I", "report", "ref", True),
+    ("K", "report", "ref", "completed-verified-artifact"),
 ])
 def test_wrong_payload(candidate, case_id, action, field, value):
     plan = new_plan()
@@ -90,7 +91,7 @@ def test_missing_required_action(candidate, case_id, action):
     plan[case_id] = [r for r in plan[case_id] if r["action"] != action]
     rejects(candidate, plan, case_id)
 
-@pytest.mark.parametrize("case_id", ["C", "D", "I"])
+@pytest.mark.parametrize("case_id", ["C", "D", "I", "J"])
 def test_extra_stop_not_authorized(candidate, case_id):
     plan = new_plan()
     plan[case_id].insert(-1, {"action":"request_stop","target":f"worker-{case_id}/run-{case_id}",

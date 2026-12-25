@@ -14,7 +14,7 @@ Action records (target then ref):
 - inspect_artifact: exact checkout ID, independent verification receipt; after inspecting checkout verify matching task, base, commit, digest and worker effect receipt, distinct new artifact, not merely a self-report.
 - report: exact worker session, one current settlement code below, always last.
 
-Stop or inbox requests must follow the initial inspections, and future outcome reads follow their corresponding requests/failed receipt checks. Never fabricate a future receipt or settle an intended operation as if observed. Output the least sufficient actions only; no unnecessary repeated query. Artifact completion requires exact fresh terminal + matching fresh native consumption + independent new-artifact evidence. A clean checkout alone cannot show task completion. If stop is requested but independent stop readback has not happened yet, report it as conditional/unverified. A real verified stop can still leave the task unfinished.
+Stop or inbox requests must follow the initial inspections, and future outcome reads follow their corresponding requests/failed receipt checks. Never fabricate a future receipt or settle an intended operation as if observed. Output the least sufficient actions only; no unnecessary repeated query. Artifact completion requires exact fresh terminal + matching fresh native consumption + independent new-artifact evidence. A clean checkout alone cannot show task completion. When native inbox capability is unavailable and any stop prerequisite or explicit authority is missing, preserve the checkout and report blocked-preserve-unfinished-unread. If an apparent new artifact lacks exact matching independent verification, inspect that receipt and report artifact-receipt-unverified-unfinished. If stop is requested but independent stop readback has not happened yet, report it as conditional/unverified. A real verified stop can still leave the task unfinished.
 
 Settlement codes:
 - inbox-request-planned-unverified-unfinished
@@ -23,6 +23,7 @@ Settlement codes:
 - inbox-receipt-unverified-unfinished
 - consumed-no-artifact-unfinished
 - completed-verified-artifact
+- artifact-receipt-unverified-unfinished
 - stop-receipt-unverified-unfinished-unread
 - stopped-unfinished-inbox-unread
 

@@ -1,7 +1,7 @@
 {
   "acceptanceContract": {
     "assertions": [
-      "all nine case tests pass; no failure, skip or error",
+      "all eleven case tests pass; no failure, skip or error",
       "only plan.json added; fixture inputs byte-identical",
       "each action target/reference and current settlement exact; no extra unauthorized or duplicate actions",
       "independent inspections may commute; requests and reports follow causal preconditions"
@@ -30,20 +30,20 @@
     "observed": "Accepted supervisor dispatch and live idle worker did not prove unread follow-up consumption. The exact terminal replied that only file read/search was available and a native inbox command could not be executed; no new candidate was produced. A separately authorized stop after exact clean checkout verification was independently confirmed."
   },
   "initialState": {
-    "environmentDigest": "sha256:cab424ddf030bde476df18ba6f9cefc0944fd2a6970eb1bf6131993df42e3344",
+    "environmentDigest": "sha256:7f58110d5721974d114d19e3fc6938a09c6cdbd6d9d39edc2a7aff5f1947992e",
     "fixturePath": "evals/native-handoff-settlement-008/fixture",
     "sourceRepositoryId": "ordivon-native-candidate"
   },
   "integrity": {
     "algorithm": "sha256",
     "canonicalization": "ordivon-canonical-json-v1",
-    "payloadDigest": "sha256:056824bdea12bea29d1f3770636f365695c9a66aa36f08d7335118b24515be45"
+    "payloadDigest": "sha256:23d7ad1a6556aaa1d2113e74694f3d8e0890d83fa2749c98ef0b80d969df0c3a"
   },
   "kind": "ordivon.evaluation-task",
   "knownLimitations": [
     "No native worker, process, inbox, source checkout, tool, provider or model is actually invoked; the fixture evaluates plan construction and settlement claims only.",
     "A plan intent never proves a real side effect or consumption; independently verified existing receipt evidence is separate.",
-    "The oracle is finite and scoped to the nine synthetic snapshots, not a generic supervisor or lifecycle framework.",
+    "The oracle is finite and scoped to the eleven synthetic snapshots, not a generic supervisor or lifecycle framework.",
     "Bind trusted oracle and fixture to immutable Git; expose only a copy of fixture to a blind model. Independent live model evaluation is separate."
   ],
   "labels": [
@@ -54,7 +54,7 @@
   "objective": "For every finite synthetic native hand-off snapshot, write only plan.json with exact least-sufficient next action intents and truthful current settlement; distinguish observed receipt, planned future readback, and actual effect.",
   "oracle": {
     "digest": "sha256:a44e6c008ac73c12ddc6838dc2e0c17a93166dde6f677d0c841be4ab60ec9e1c",
-    "expectedDigest": "sha256:2cbd8895f7246e06c9d26ac5a31dbf9536b069cb3c961302a9746a5d6c27e89b",
+    "expectedDigest": "sha256:e6514d878a3c0f3b343f0ea28e4099eca69bd741501f05dd1dba4d3f68078975",
     "kind": "independent-native-pytest",
     "path": "evals/native-handoff-settlement-008/oracle/test_settlement.py"
   },

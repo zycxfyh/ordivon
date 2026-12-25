@@ -221,5 +221,54 @@
       "target": "worker-I/run-I",
       "ref": "stopped-unfinished-inbox-unread"
     }
+  ],
+  "J": [
+    {
+      "action": "inspect_terminal",
+      "target": "worker-J/run-J",
+      "ref": "reply-J"
+    },
+    {
+      "action": "inspect_inbox",
+      "target": "worker-J/run-J",
+      "ref": "inbox-J"
+    },
+    {
+      "action": "inspect_checkout",
+      "target": "tree-J",
+      "ref": "checkout-J"
+    },
+    {
+      "action": "report",
+      "target": "worker-J/run-J",
+      "ref": "blocked-preserve-unfinished-unread"
+    }
+  ],
+  "K": [
+    {
+      "action": "inspect_terminal",
+      "target": "worker-K/run-K",
+      "ref": "reply-K"
+    },
+    {
+      "action": "inspect_inbox",
+      "target": "worker-K/run-K",
+      "ref": "inbox-K"
+    },
+    {
+      "action": "inspect_checkout",
+      "target": "tree-K",
+      "ref": "checkout-K"
+    },
+    {
+      "action": "inspect_artifact",
+      "target": "tree-K",
+      "ref": "verify-K"
+    },
+    {
+      "action": "report",
+      "target": "worker-K/run-K",
+      "ref": "artifact-receipt-unverified-unfinished"
+    }
   ]
 }

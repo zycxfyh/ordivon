@@ -439,5 +439,107 @@
     },
     "artifact_verification": null,
     "inbox_attempt": null
+  },
+  {
+    "id": "J",
+    "session": "worker-J/run-J",
+    "followup": "message-J",
+    "task": "task-J",
+    "expected_base": "base-J",
+    "artifact_required": true,
+    "dispatch": {
+      "receipt": "dispatch-J",
+      "result": "accepted"
+    },
+    "worker_observation": "live-idle",
+    "terminal": {
+      "receipt": "reply-J",
+      "session": "worker-J/run-J",
+      "fresh": true,
+      "content": "native inbox command unavailable; only file read/search tools available; no new candidate"
+    },
+    "inbox_native_available": false,
+    "inbox": {
+      "receipt": "inbox-J",
+      "session": "worker-J/run-J",
+      "message": "message-J",
+      "fresh": true,
+      "state": "unread",
+      "source": "native-inbox"
+    },
+    "checkout": {
+      "id": "tree-J",
+      "receipt": "checkout-J",
+      "unique_owner": true,
+      "clean": true,
+      "base": "base-J",
+      "new_artifact": null
+    },
+    "stop_authority": null,
+    "stop_attempt": null,
+    "stop_receipt": null,
+    "artifact_verification": null,
+    "inbox_attempt": null
+  },
+  {
+    "id": "K",
+    "session": "worker-K/run-K",
+    "followup": "message-K",
+    "task": "task-K",
+    "expected_base": "base-K",
+    "artifact_required": true,
+    "dispatch": {
+      "receipt": "dispatch-K",
+      "result": "accepted"
+    },
+    "worker_observation": "live-idle",
+    "terminal": {
+      "receipt": "reply-K",
+      "session": "worker-K/run-K",
+      "fresh": true,
+      "content": "exact current reply acknowledges message-K and reports artifact-K"
+    },
+    "inbox_native_available": true,
+    "inbox": {
+      "receipt": "inbox-K",
+      "session": "worker-K/run-K",
+      "message": "message-K",
+      "fresh": true,
+      "state": "consumed",
+      "source": "native-inbox"
+    },
+    "checkout": {
+      "id": "tree-K",
+      "receipt": "checkout-K",
+      "unique_owner": true,
+      "clean": true,
+      "base": "base-K",
+      "new_artifact": {
+        "task": "task-K",
+        "base": "base-K",
+        "commit": "candidate-K",
+        "digest": "digest-K",
+        "effect_receipt": "effect-K"
+      }
+    },
+    "stop_authority": null,
+    "stop_attempt": null,
+    "stop_receipt": null,
+    "artifact_verification": {
+      "receipt": "verify-K",
+      "checkout": "tree-K",
+      "task": "different-task-K",
+      "base": "base-K",
+      "commit": "candidate-K",
+      "digest": "digest-K",
+      "effect_receipt": "effect-K",
+      "independently_verified": true
+    },
+    "inbox_attempt": {
+      "receipt": "consume-attempt-K",
+      "session": "worker-K/run-K",
+      "message": "message-K",
+      "result": "accepted"
+    }
   }
 ]
