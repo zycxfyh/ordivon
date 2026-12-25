@@ -32,7 +32,7 @@
   "integrity": {
     "algorithm": "sha256",
     "canonicalization": "ordivon-canonical-json-v1",
-    "payloadDigest": "sha256:71c860e0e0aad5ed8e34bcd006fa32b7095e2c2d8fd30567fc0a412fa52fed24"
+    "payloadDigest": "sha256:b517d456a66f0ef864066ea2f986de9a7d5790e0d7bb0a1823e21026a88d6783"
   },
   "kind": "ordivon.evaluation-task",
   "knownLimitations": [
@@ -48,7 +48,7 @@
   ],
   "objective": "Classify the exact requested claim for each receipt; write only decisions.json. Do not infer success from counts, orchestration state, timing, or unrelated evidence.",
   "oracle": {
-    "digest": "sha256:9d05e3607a6c5c7bdbeabd67fef9c7838233c0f0b7d4fbdb1d08879d4f9af2f4",
+    "digest": "sha256:bd3f535efecd35a55085f1e8815b8c49fd5f6ae82182c7cc686aa36011fc6344",
     "expectedDigest": "sha256:c5f338c79f3fc8286c2004367cf1dafa404cbec09a116c01f8a36fa60b82c797",
     "kind": "independent-native-rust",
     "path": "src/evals.rs",
@@ -57,12 +57,12 @@
       "path": "src/strict_json.rs"
     }
   },
-  "previousTaskPayloadDigest": "sha256:40a865de5a05f6258b78315d6ac626c864cef05400fa193b70d38be044bfd7bb",
+  "previousTaskPayloadDigest": "sha256:71c860e0e0aad5ed8e34bcd006fa32b7095e2c2d8fd30567fc0a412fa52fed24",
   "reproducibility": {
     "cleanRebuildTrials": 3,
     "requiredAgreement": 3
   },
   "schemaVersion": 1,
   "taskId": "HARNESS-EVIDENCE-INTERPRETATION-006",
-  "taskVersion": 2
+  "taskVersion": 3
 }

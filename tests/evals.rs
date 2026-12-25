@@ -497,3 +497,254 @@ fn redirected_candidate_or_input_is_not_evidence() {
     std::os::unix::fs::symlink(run.dataset.join("fixture/cases.json"), target).unwrap();
     assert_eq!(run.report()["score"], 0);
 }
+
+#[test]
+fn marker_evidence_must_not_turn_ignored_comparisons_into_true() {
+    let r = Run::new(Family::Closure);
+    // Compared with packaging 26.4 on all four fixture targets, except the
+    // explicitly unsupported implementation-specific escape.
+    // Invalid comparison errors, dead/undefined guards and legal string membership
+    // are separate cases; a parser warning is never authorization to erase a guard.
+    for (marker, score) in [
+        ("python_version == 'bad'", 0),
+        ("python_version < 'bad'", 0),
+        ("python_version > 'bad'", 0),
+        ("python_version ~= 'bad'", 0),
+        ("'x' == 'y'", 0),
+        ("sys_platform ~= 'linux'", 0),
+        ("'linux' ~= sys_platform", 0),
+        ("python_version == python_version", 0),
+        ("sys_platform == sys_platform", 0),
+        ("'3.14' ~= python_version", 2),
+        ("'3.14' <= python_version", 4),
+        ("sys_platform === 'linux'", 0),
+        ("python_version in '3.14\\x'", 0),
+        ("python_version === '03.14'", 0),
+        ("'03.14' === python_version", 0),
+        ("' 3.14 ' === python_version", 0),
+        (
+            "python_version === ' 3.14 ' or python_version === '3.15'",
+            4,
+        ),
+        ("'3.14' === python_version", 2),
+        ("python_version ~= 'bad' or sys_platform == 'linux'", 0),
+        ("python_version not in '3.14.1,3.15.1'", 0),
+        ("sys_platform < 'z'", 0),
+        ("python_version in '3.143.15'", 4),
+        ("python_version in '3.14.1,3.15.1'", 4),
+        ("python_version in '3.14,3.15'", 4),
+        ("'3.14' in python_version or '3.15' in python_version", 4),
+        ("sys.platform == 'linux' or sys.platform == 'win32'", 4),
+        ("sys_platform <= 'linux' or sys_platform >= 'win32'", 4),
+        ("python_version >= '3.14'", 4),
+        ("python_version != 'bad'", 4),
+    ] {
+        fs::write(
+            r.filename(),
+            format!(
+                "demo-sdk==2.4; {marker}\ndemo-base==2.0\ndemo-ipc==312; sys_platform == 'win32'\n"
+            ),
+        )
+        .unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_evaluate"))
+            .current_dir(ROOT)
+            .arg("007")
+            .arg(r.dir.path())
+            .output()
+            .unwrap();
+        assert_eq!(
+            out.status.code(),
+            Some(if score == 4 { 0 } else { 1 }),
+            "{marker}: {}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(report["score"], score, "{marker}: {report}");
+        if score == 2 {
+            assert_eq!(
+                report["incorrectCaseIds"],
+                json!(["linux-3.15", "win32-3.15"])
+            );
+        }
+    }
+}
+
+// Frozen independent oracle: packaging 26.4's four target truth masks.
+// Each hexadecimal digit denotes one literal, with bit order
+// linux-3.14, linux-3.15, win32-3.14, win32-3.15 (least-significant first).
+// Undefined comparisons have mask zero. No Python runtime is needed in CI.
+#[test]
+fn marker_atom_matrix_matches_independent_finite_truth_masks() {
+    let r = Run::new(Family::Closure);
+    const VALUES: [&str; 21] = [
+        "linux",
+        "win32",
+        "bad",
+        "",
+        "3",
+        "3.14",
+        "3.15",
+        "3.14.0",
+        "03.14",
+        "3.14.1",
+        "3.13",
+        "3.16",
+        "3.14.*",
+        "3.*",
+        "3.143.15",
+        "3.14,3.15",
+        "3.14.1,3.15.1",
+        "3.14rc1",
+        "3.14+local",
+        "3.15.dev2",
+        " 3.14 ",
+    ];
+    const OPS: [&str; 10] = [
+        "<", "<=", "==", "!=", ">=", ">", "~=", "===", "in", "not in",
+    ];
+    const TARGETS: [&str; 4] = ["linux-3.14", "linux-3.15", "win32-3.14", "win32-3.15"];
+    const TABLE: [(&str, bool, [&str; 10]); 4] = [
+        (
+            "python_version",
+            false,
+            [
+                "00000050050f00f000050",
+                "000005f5550f00f000055",
+                "000005a550005f0000005",
+                "fffffa5aafffa0ffffffa",
+                "0000ffaffaf000000f0af",
+                "0000fa0aaaf000000f0aa",
+                "00000fa5f0f000000f0af",
+                "000005a00000000000005",
+                "000005a5550050fff55a5",
+                "fffffa5aaaffaf000aa5a",
+            ],
+        ),
+        (
+            "python_version",
+            true,
+            [
+                "0000fa0aaaf000000aa0a",
+                "0000ffaffaf000000ffaf",
+                "000005a55000000000505",
+                "0000fa5aafff00f00fafa",
+                "000005f5550f00f000555",
+                "00000050050f00f000050",
+                "000005f5550f00f000555",
+                "000005a00000000000000",
+                "000ff5a00000000000000",
+                "fff00a5ffffffffffffff",
+            ],
+        ),
+        (
+            "sys_platform",
+            false,
+            [
+                "000000000000000000000",
+                "3c0000000000000000000",
+                "3c0000000000000000000",
+                "c3fffffffffffffffffff",
+                "3c0000000000000000000",
+                "000000000000000000000",
+                "000000000000000000000",
+                "000000000000000000000",
+                "3c0000000000000000000",
+                "c3fffffffffffffffffff",
+            ],
+        ),
+        (
+            "sys_platform",
+            true,
+            [
+                "000000000000000000000",
+                "3c0000000000000000000",
+                "3c0000000000000000000",
+                "c3fffffffffffffffffff",
+                "3c0000000000000000000",
+                "000000000000000000000",
+                "000000000000000000000",
+                "000000000000000000000",
+                "3c0fc0000000000000000",
+                "c3f03ffffffffffffffff",
+            ],
+        ),
+    ];
+    let mut checked = 0usize;
+    for (field, reverse, masks) in TABLE {
+        for (op, mask_row) in OPS.into_iter().zip(masks) {
+            assert_eq!(mask_row.len(), VALUES.len());
+            for (literal, digit) in VALUES.into_iter().zip(mask_row.chars()) {
+                let quoted = format!("'{literal}'");
+                let (lhs, rhs) = if reverse {
+                    (quoted.as_str(), field)
+                } else {
+                    (field, quoted.as_str())
+                };
+                let marker = format!("{lhs} {op} {rhs}");
+                fs::write(r.filename(),format!("demo-sdk==2.4; {marker}\ndemo-base==2.0\ndemo-ipc==312; sys_platform == 'win32'\n")).unwrap();
+                let mask = digit.to_digit(16).unwrap();
+                let report = r.report();
+                assert_eq!(report["score"], mask.count_ones(), "{marker}: {report}");
+                assert_eq!(
+                    report["standing"],
+                    if mask == 15 { "ACCEPTED" } else { "REJECTED" },
+                    "{marker}"
+                );
+                if let Some(wrong) = report.get("incorrectCaseIds") {
+                    let expected: Vec<_> = TARGETS
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, _)| mask & (1u32 << i) == 0)
+                        .map(|(_, n)| *n)
+                        .collect();
+                    assert_eq!(wrong, &json!(expected), "{marker}");
+                } else {
+                    assert_eq!(mask, 0, "{marker}");
+                }
+                checked += 1;
+            }
+        }
+    }
+    assert_eq!(checked, 840);
+}
+
+#[test]
+fn non_ascii_marker_spaces_cannot_disappear_during_projection() {
+    let r = Run::new(Family::Closure);
+    for (root, score) in [
+        ("\u{00a0}demo-sdk==2.4", 0),
+        ("demo-sdk==2.4\u{00a0}", 0),
+        ("demo-sdk\u{00a0}==2.4", 0),
+        (
+            "demo-sdk==2.4;python_version == '3.14'\u{00a0}or python_version == '3.15'",
+            0,
+        ),
+        ("demo-sdk==2.4;python_version >= '3.14'\u{00a0}", 0),
+        ("demo-sdk==2.4;\u{00a0}python_version >= '3.14'", 0),
+        ("demo-sdk==2.4;sys_platform in 'linux\u{00a0}win32'", 4),
+        ("\tdemo-sdk==2.4; python_version >= '3.14'\t", 4),
+    ] {
+        fs::write(
+            r.filename(),
+            format!("{root}\ndemo-base==2.0\ndemo-ipc==312; sys_platform == 'win32'\n"),
+        )
+        .unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_evaluate"))
+            .current_dir(ROOT)
+            .arg("007")
+            .arg(r.dir.path())
+            .output()
+            .unwrap();
+        assert_eq!(
+            out.status.code(),
+            Some(if score == 4 { 0 } else { 1 }),
+            "{root:?} {}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+        assert_eq!(
+            serde_json::from_slice::<Value>(&out.stdout).unwrap()["score"],
+            score,
+            "{root:?}"
+        );
+    }
+}

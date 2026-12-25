@@ -2,17 +2,21 @@
 //! The candidate supplies an answer, not the reference or the set of case identities.
 use clap::ValueEnum;
 use pep508_rs::{
-    MarkerEnvironment, MarkerEnvironmentBuilder, Requirement, VerbatimUrl, VersionOrUrl,
-    pep440_rs::Operator,
+    MarkerEnvironment, MarkerEnvironmentBuilder, MarkerWarningKind, Requirement, VerbatimUrl,
+    VersionOrUrl,
+    pep440_rs::{Operator, Version, VersionSpecifier},
 };
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, BTreeSet},
     fs,
     io::Read,
     path::Path,
+    sync::LazyLock,
 };
 
 #[derive(ValueEnum, Clone, Copy, Debug, Eq, PartialEq)]
@@ -351,37 +355,169 @@ fn environment(system: &str, version: &str) -> Option<MarkerEnvironment> {
     .try_into()
     .ok()
 }
-fn marker_names_allowed(row: &str) -> bool {
-    // Parse semantics with pep508_rs; inspect names *before* its optimizer may
-    // fold an unsupported variable out of a redundant or unreachable branch.
-    let Some((_, marker)) = row.split_once(';') else {
-        return true;
-    };
-    let mut chars = marker.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\'' || c == '"' {
-            for item in chars.by_ref() {
-                if item == c {
-                    break;
-                }
-            }
-        } else if c.is_ascii_alphabetic() || c == '_' {
-            let mut name = c.to_string();
-            while chars
-                .peek()
-                .is_some_and(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.'))
-            {
-                name.push(chars.next().unwrap());
-            }
-            if !matches!(
-                name.as_str(),
-                "sys_platform" | "sys.platform" | "python_version" | "and" | "or" | "in" | "not"
-            ) {
-                return false;
-            }
+// Project atomic predicates onto fixture-domain equality. This avoids the
+// native parser's deliberate removal of unsupported comparisons and its
+// version-list treatment of PEP 508 string membership. Boolean grammar and
+// evaluation still use pep508_rs; version ordering uses pep440_rs.
+#[derive(Clone, Copy)]
+enum MarkerField {
+    Platform,
+    PythonVersion,
+}
+impl MarkerField {
+    fn parse(token: &str) -> Option<Self> {
+        match token {
+            "sys_platform" | "sys.platform" => Some(Self::Platform),
+            "python_version" => Some(Self::PythonVersion),
+            _ => None,
         }
     }
-    true
+    fn name(self) -> &'static str {
+        match self {
+            Self::Platform => "sys_platform",
+            Self::PythonVersion => "python_version",
+        }
+    }
+}
+fn literal(token: &str) -> Option<&str> {
+    let quote = token.as_bytes().first().copied()?;
+    if !matches!(quote, b'\'' | b'"')
+        || token.len() < 2
+        || token.as_bytes().last().copied() != Some(quote)
+    {
+        return None;
+    }
+    let value = &token[1..token.len() - 1];
+    // PEP 508 does not define backslash escapes. No parser-specific escaping.
+    (!value.contains('\\')).then_some(value)
+}
+fn marker_comparison(field: MarkerField, op: &str, left: &str, right: &str) -> Option<bool> {
+    // PEP 440 arbitrary equality preserves candidate spelling rather than
+    // the normalized Version string. The actual fixture version is ASCII.
+    if matches!(field, MarkerField::PythonVersion) && op == "===" {
+        let right = right.trim();
+        return (!right.is_empty()
+            && !right
+                .chars()
+                .any(|c| c.is_whitespace() || matches!(c, ';' | ')')))
+        .then_some(left.eq_ignore_ascii_case(right));
+    }
+    if matches!(field, MarkerField::PythonVersion)
+        && let Ok(spec) = format!("{op}{right}").parse::<VersionSpecifier>()
+    {
+        return Some(
+            left.parse::<Version>()
+                .is_ok_and(|version| spec.contains(&version)),
+        );
+    }
+    // Packaging's string fallback for non-version values or operators.
+    // <=/>= mean equality, </> are always false, membership is substring.
+    match op {
+        "==" | "<=" | ">=" => Some(left == right),
+        "!=" => Some(left != right),
+        "<" | ">" => Some(false),
+        "in" => Some(right.contains(left)),
+        "not in" => Some(!right.contains(left)),
+        _ => None,
+    }
+}
+fn project_marker(line: &str) -> Option<Cow<'_, str>> {
+    // The PEP 508 grammar permits only ASCII space and tab between tokens.
+    // Preserve any Unicode spaces inside quoted marker literals as data.
+    let requirement = line.split_once(';').map_or(line, |(r, _)| r);
+    if requirement
+        .chars()
+        .any(|c| c.is_whitespace() && !matches!(c, ' ' | '\t'))
+    {
+        return None;
+    }
+    let Some((requirement, marker)) = line.split_once(';') else {
+        return Some(Cow::Borrowed(line));
+    };
+    // Tokenize only operands, operators, parentheses and conjunctions.
+    static TOKENS: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"'[^']*'|"[^"]*"|[A-Za-z_][A-Za-z0-9_.]*|[!<>=~]+|[^ \t]"#).unwrap()
+    });
+    let tokens: Vec<_> = TOKENS.find_iter(marker).map(|m| m.as_str()).collect();
+    if tokens.is_empty() {
+        return None;
+    }
+    let mut depth = 0usize;
+    let mut output = String::from(requirement);
+    output.push(';');
+    let mut i = 0;
+    while i < tokens.len() {
+        let left = tokens[i];
+        if matches!(left, "(" | ")" | "and" | "or") {
+            if left == "(" {
+                depth = depth.checked_add(1)?;
+                if depth > 128 {
+                    return None;
+                }
+            } else if left == ")" {
+                depth = depth.checked_sub(1)?;
+            }
+            output.push(' ');
+            output.push_str(left);
+            i += 1;
+            continue;
+        }
+        let mut op = *tokens.get(i + 1)?;
+        i += 2;
+        if op == "not" && tokens.get(i) == Some(&"in") {
+            op = "not in";
+            i += 1;
+        }
+        let right = *tokens.get(i)?;
+        i += 1;
+        let (field, value, is_variable_left) =
+            match (MarkerField::parse(left), MarkerField::parse(right)) {
+                (Some(field), None) => (field, literal(right)?, true),
+                (None, Some(field)) => (field, literal(left)?, false),
+                _ => return None,
+            };
+        let values: BTreeSet<_> = TARGETS
+            .iter()
+            .map(|&(platform, version)| match field {
+                MarkerField::Platform => platform,
+                MarkerField::PythonVersion => version,
+            })
+            .collect();
+        let mut qualified = Vec::new();
+        for &actual in &values {
+            let (lhs, rhs) = if is_variable_left {
+                (actual, value)
+            } else {
+                (value, actual)
+            };
+            if marker_comparison(field, op, lhs, rhs)? {
+                qualified.push(format!("{} == '{actual}'", field.name()));
+            }
+        }
+        output.push_str(" (");
+        if qualified.is_empty() {
+            // Contradiction using a real value from this domain.
+            let v = values.first()?;
+            output.push_str(&format!(
+                "{} == '{v}' and {} != '{v}'",
+                field.name(),
+                field.name()
+            ));
+        } else {
+            output.push_str(&qualified.join(" or "));
+        }
+        output.push(')');
+    }
+    (depth == 0).then_some(Cow::Owned(output))
+}
+fn qualified_pin(line: &str) -> Option<Req> {
+    let normalized = project_marker(line)?;
+    let mut unsupported = false;
+    let requirement = Req::parse_reporter(&normalized, Path::new("."), &mut |kind, _| {
+        unsupported |= kind != MarkerWarningKind::DeprecatedMarkerName;
+    })
+    .ok()?;
+    (!unsupported).then_some(requirement)
 }
 fn pins<'a>(
     text: &'a str,
@@ -391,17 +527,16 @@ fn pins<'a>(
     let mut pins = vec![];
     for line in text
         .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(|l| l.trim_matches([' ', '\t']))
+        .filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
     {
-        let row: Req = line.parse().ok()?;
+        let row = qualified_pin(line)?;
         let Some(VersionOrUrl::VersionSpecifier(spec)) = &row.version_or_url else {
             return None;
         };
         if !row.extras.is_empty()
             || spec.len() != 1
             || spec[0].operator() != &Operator::Equal
-            || !marker_names_allowed(line)
             || !envs.iter().any(|env| row.evaluate_markers(env, &[]))
         {
             return None;
