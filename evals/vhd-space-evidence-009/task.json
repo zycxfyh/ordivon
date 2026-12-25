@@ -1,0 +1,68 @@
+{
+  "acceptanceContract": {
+    "assertions": [
+      "all seven case tests pass; no failure, skip or error",
+      "only result.json added; fixture inputs byte-identical",
+      "all quantities are exact signed integer MiB or null; exact output identities and next action",
+      "host net change, allocated-size reduction, slot capacities and target/copy budgets remain independent; no destructive action authorized"
+    ],
+    "verifierId": "VHD-SPACE-EVIDENCE-009-native-pytest"
+  },
+  "allowedCapabilities": [
+    "read_workspace",
+    "mutate_workspace",
+    "diff_workspace",
+    "run_in_workspace"
+  ],
+  "budgetProfile": {
+    "maxInputTokens": 20000,
+    "maxModelCalls": 2,
+    "maxObservationBytes": 32768,
+    "maxOutputTokens": 4000,
+    "maxRuntimeJobs": 1,
+    "maxToolCalls": 12,
+    "maxWallTimeMs": 120000
+  },
+  "expertTimeEstimateMinutes": null,
+  "family": "quantitative_disk_space_evidence",
+  "historicalPattern": {
+    "construction": "All fixture values and identities are independent synthetic constructions. The baseline reproduces possible evidence confusion, not an individual recorded historical model failure.",
+    "observed": "An earlier guest TRIM reported submitted space while immediate host free-space gain was zero. Later physical VHD allocation and guest used space differed; separately measured compaction changed host free space and allocation, while a requested target below live guest usage could not fit. Mixed versus wholly empty allocation regions and same-volume copy coexistence were distinct constraints."
+  },
+  "initialState": {
+    "environmentDigest": "sha256:13af1eb7948c1ff10ac361c9ee0872fbbdc5b50edcdc17a8a46e624ad4c5d22f",
+    "fixturePath": "evals/vhd-space-evidence-009/fixture",
+    "sourceRepositoryId": "ordivon-native-candidate"
+  },
+  "integrity": {
+    "algorithm": "sha256",
+    "canonicalization": "ordivon-canonical-json-v1",
+    "payloadDigest": "sha256:53c65d23ab3370a8e91184cd56d40135643f056599bd807ade2eac7046e631c7"
+  },
+  "kind": "ordivon.evaluation-task",
+  "knownLimitations": [
+    "No real OS, VHD, guest filesystem, disk, command, provider or model is accessed; only fixed synthetic arithmetic and read-only decisions are evaluated.",
+    "Net host free-space difference and allocated-VHD difference are observations, not causal estimates or proof of future reclaim.",
+    "Known lower bound and conservative peak coexistence budget are necessary checks only, not sufficient for safe resizing, migration or authorization.",
+    "The oracle is finite and scoped to seven synthetic cases. Bind oracle and fixture to immutable Git; expose only fixture copy to a blind model. Separate live model evaluation."
+  ],
+  "labels": [
+    "deterministic",
+    "historical-pattern",
+    "quantitative-read-only-decision"
+  ],
+  "objective": "Calculate signed observed disk-space changes, independently verified guest lower bounds and same-volume temporary budget, preserve unknown and read-only eligibility, and write only result.json for all synthetic cases.",
+  "oracle": {
+    "digest": "sha256:ed10cc732f941f5ce50d348f25dec1e59bc6b3f3474286e7e9032b2f49cbd3a2",
+    "expectedDigest": "sha256:9deaf4a09110180fad20e176aff7e2d3dbadbcd82e63d16943f3e6457ea16126",
+    "kind": "independent-native-pytest",
+    "path": "evals/vhd-space-evidence-009/oracle/test_evidence.py"
+  },
+  "reproducibility": {
+    "cleanRebuildTrials": 3,
+    "requiredAgreement": 3
+  },
+  "schemaVersion": 1,
+  "taskId": "VHD-SPACE-EVIDENCE-009",
+  "taskVersion": 1
+}
