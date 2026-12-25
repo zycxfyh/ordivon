@@ -6,7 +6,7 @@
       "all quantities are exact signed integer MiB or null; exact output identities and next action",
       "host net change, allocated-size reduction, slot capacities and target/copy budgets remain independent; no destructive action authorized"
     ],
-    "verifierId": "VHD-SPACE-EVIDENCE-009-native-pytest"
+    "verifierId": "VHD-SPACE-EVIDENCE-009-native-rust"
   },
   "allowedCapabilities": [
     "read_workspace",
@@ -37,7 +37,7 @@
   "integrity": {
     "algorithm": "sha256",
     "canonicalization": "ordivon-canonical-json-v1",
-    "payloadDigest": "sha256:53c65d23ab3370a8e91184cd56d40135643f056599bd807ade2eac7046e631c7"
+    "payloadDigest": "sha256:9374b63ac2a1e10287c01e6ce86e1072331c644da65b6043cd50a2320b61579a"
   },
   "kind": "ordivon.evaluation-task",
   "knownLimitations": [
@@ -53,16 +53,21 @@
   ],
   "objective": "Calculate signed observed disk-space changes, independently verified guest lower bounds and same-volume temporary budget, preserve unknown and read-only eligibility, and write only result.json for all synthetic cases.",
   "oracle": {
-    "digest": "sha256:ed10cc732f941f5ce50d348f25dec1e59bc6b3f3474286e7e9032b2f49cbd3a2",
+    "digest": "sha256:9d05e3607a6c5c7bdbeabd67fef9c7838233c0f0b7d4fbdb1d08879d4f9af2f4",
     "expectedDigest": "sha256:9deaf4a09110180fad20e176aff7e2d3dbadbcd82e63d16943f3e6457ea16126",
-    "kind": "independent-native-pytest",
-    "path": "evals/vhd-space-evidence-009/oracle/test_evidence.py"
+    "kind": "independent-native-rust",
+    "path": "src/evals.rs",
+    "sharedSource": {
+      "digest": "sha256:8de97fd37a9b2f3e4ac0e5394a84ef3573ea98752bc0ec365044bd7d052a4b82",
+      "path": "src/strict_json.rs"
+    }
   },
+  "previousTaskPayloadDigest": "sha256:53c65d23ab3370a8e91184cd56d40135643f056599bd807ade2eac7046e631c7",
   "reproducibility": {
     "cleanRebuildTrials": 3,
     "requiredAgreement": 3
   },
   "schemaVersion": 1,
   "taskId": "VHD-SPACE-EVIDENCE-009",
-  "taskVersion": 1
+  "taskVersion": 2
 }

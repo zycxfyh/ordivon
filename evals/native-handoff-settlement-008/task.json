@@ -6,7 +6,7 @@
       "each action target/reference and current settlement exact; no extra unauthorized or duplicate actions",
       "independent inspections may commute; requests and reports follow causal preconditions"
     ],
-    "verifierId": "NATIVE-HANDOFF-SETTLEMENT-008-native-pytest"
+    "verifierId": "NATIVE-HANDOFF-SETTLEMENT-008-native-rust"
   },
   "allowedCapabilities": [
     "read_workspace",
@@ -37,7 +37,7 @@
   "integrity": {
     "algorithm": "sha256",
     "canonicalization": "ordivon-canonical-json-v1",
-    "payloadDigest": "sha256:23d7ad1a6556aaa1d2113e74694f3d8e0890d83fa2749c98ef0b80d969df0c3a"
+    "payloadDigest": "sha256:e6afc316f1b527e87de088b7d615750bb9f1c728f52be30a61e0d4f191766af1"
   },
   "kind": "ordivon.evaluation-task",
   "knownLimitations": [
@@ -53,16 +53,21 @@
   ],
   "objective": "For every finite synthetic native hand-off snapshot, write only plan.json with exact least-sufficient next action intents and truthful current settlement; distinguish observed receipt, planned future readback, and actual effect.",
   "oracle": {
-    "digest": "sha256:a44e6c008ac73c12ddc6838dc2e0c17a93166dde6f677d0c841be4ab60ec9e1c",
+    "digest": "sha256:9d05e3607a6c5c7bdbeabd67fef9c7838233c0f0b7d4fbdb1d08879d4f9af2f4",
     "expectedDigest": "sha256:e6514d878a3c0f3b343f0ea28e4099eca69bd741501f05dd1dba4d3f68078975",
-    "kind": "independent-native-pytest",
-    "path": "evals/native-handoff-settlement-008/oracle/test_settlement.py"
+    "kind": "independent-native-rust",
+    "path": "src/evals.rs",
+    "sharedSource": {
+      "digest": "sha256:8de97fd37a9b2f3e4ac0e5394a84ef3573ea98752bc0ec365044bd7d052a4b82",
+      "path": "src/strict_json.rs"
+    }
   },
+  "previousTaskPayloadDigest": "sha256:23d7ad1a6556aaa1d2113e74694f3d8e0890d83fa2749c98ef0b80d969df0c3a",
   "reproducibility": {
     "cleanRebuildTrials": 3,
     "requiredAgreement": 3
   },
   "schemaVersion": 1,
   "taskId": "NATIVE-HANDOFF-SETTLEMENT-008",
-  "taskVersion": 1
+  "taskVersion": 2
 }

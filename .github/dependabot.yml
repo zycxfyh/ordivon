@@ -1,17 +1,12 @@
 version: 2
 updates:
-  - package-ecosystem: "uv"
-    directory: "/plugins/network"
+  - package-ecosystem: "cargo"
+    directory: "/"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 1
     allow:
       - dependency-type: "all"
-  - package-ecosystem: "pip"
-    directory: "/tests"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 1
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
