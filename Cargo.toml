@@ -10,6 +10,7 @@ default = []
 mcp = ["dep:rmcp", "dep:schemars"]
 mcp-test = ["mcp", "rmcp/client", "rmcp/transport-child-process"]
 pi-interop = ["mcp"]
+codex-interop = ["mcp"]
 
 [dependencies]
 bigdecimal = "0.4"
@@ -50,3 +51,8 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
 name = "pi_mcp_discovery"
 path = "tests/pi_mcp_discovery.rs"
 required-features = ["pi-interop"]
+
+[[test]]
+name = "codex_mcp_discovery"
+path = "tests/codex_mcp_discovery.rs"
+required-features = ["codex-interop"]
