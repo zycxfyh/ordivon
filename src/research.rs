@@ -107,7 +107,7 @@ impl Manifest {
         }
         if m.reference
             .as_ref()
-            .is_some_and(|name| !name.starts_with("refs/"))
+            .is_some_and(|name| !name.starts_with("refs/") || name.contains('\0'))
         {
             return Err("ref must be a full Git ref name".into());
         }

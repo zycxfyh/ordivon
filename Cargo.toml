@@ -41,3 +41,6 @@ required-features = ["mcp"]
 name = "network_mcp"
 path = "tests/network_mcp.rs"
 required-features = ["mcp-test"]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }

@@ -237,6 +237,10 @@ fn cli_rejects_malformed_duplicate_null_ref_oversize_input_and_subdirectory() {
     let mut m = r.manifest();
     m["ref"] = Value::Null;
     assert_eq!(r.call(&m).0, 2);
+    m["ref"] = json!("refs/heads/a\0b");
+    let (code, result) = r.call(&m);
+    assert_eq!(code, 2);
+    assert_eq!(result["status"], "invalid_input");
     let m = r.manifest();
     let too_large = format!("{}{}", m, " ".repeat(65_537));
     assert_eq!(run(r.p(), too_large.as_bytes()).0, 2);
@@ -254,4 +258,52 @@ fn only_json_objects_can_represent_typed_manifests_and_members() {
     let item = &m["members"][0];
     m["members"][0] = json!([item["role"], item["path"], item["bytes"], item["sha256"]]);
     assert_eq!(r.call(&m).0, 2);
+}
+
+#[test]
+fn mixed_verdicts_preserve_contradictions_and_meaningful_read_budget() {
+    // A real pinned Git object outside the bounded read budget. Sparse file
+    // creation avoids allocating 8 MiB on the test process before hashing.
+    let mut r = Repo::init("sha1");
+    let large = r.p().join("oversize");
+    fs::File::create(&large)
+        .unwrap()
+        .set_len(8 * 1024 * 1024 + 1)
+        .unwrap();
+    g(r.p(), &["add", "oversize"]);
+    g(r.p(), &["commit", "-qm", "outside read budget"]);
+    r.commit = g(r.p(), &["rev-parse", "HEAD"]);
+    g(r.p(), &["update-ref", REFERENCE, &r.commit]);
+
+    let mut m = r.manifest();
+    m["members"][0]["path"] = json!("oversize");
+    m["members"][0]["bytes"] = json!(8 * 1024 * 1024 + 1);
+    // Exact SHA-256 of 8 MiB + 1 zero bytes (independent native hash).
+    m["members"][0]["sha256"] =
+        json!("4459f957d031a8b782dfee09d2c7070a4b5e6c33130a8f20ac35393fd97fc57a");
+    let (code, observed) = r.call(&m);
+    assert_eq!(code, 1);
+    assert_eq!(observed["status"], "unknown");
+    assert_eq!(
+        observed["members"][0]["reason"],
+        "outside_local_read_budget"
+    );
+    assert!(observed["members"][0].get("observedSha256").is_none());
+
+    m["members"][1]["path"] = json!("absent");
+    let (code, observed) = r.call(&m);
+    assert_eq!(code, 1);
+    assert_eq!(observed["status"], "unknown");
+    assert_eq!(observed["members"][1]["status"], "missing");
+
+    m["members"][2]["sha256"] = json!("0".repeat(64));
+    let (code, observed) = r.call(&m);
+    assert_eq!(code, 1);
+    assert_eq!(observed["status"], "contradiction");
+    assert_eq!(observed["members"][2]["reason"], "blob_bytes_mismatch");
+
+    m["members"][0]["bytes"] = json!(1);
+    let (code, observed) = r.call(&m);
+    assert_eq!(code, 1);
+    assert_eq!(observed["members"][0]["reason"], "byte_count_mismatch");
 }
