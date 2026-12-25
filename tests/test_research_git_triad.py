@@ -117,8 +117,14 @@ class GitTriadTests(unittest.TestCase):
         self.git("commit", "-qm", "symlink")
         self.commit = self.git("rev-parse", "HEAD")
         self.git("update-ref", self.ref, self.commit)
-        m = self.manifest(); m["members"][0]["path"] = "link"
-        self.assertEqual(verify(self.repo, m)["status"], "contradiction")
+        m = self.manifest()
+        # Match the link blob's actual byte identity; mode alone must reject it.
+        m["members"][0].update(path="link", bytes=len(b"carrier"),
+                               sha256=hashlib.sha256(b"carrier").hexdigest())
+        result = verify(self.repo, m)
+        self.assertEqual(result["status"], "contradiction")
+        self.assertEqual(result["members"][0]["status"], "contradiction")
+        self.assertEqual(result["members"][0]["reason"], "not_exact_regular_blob")
         m = self.manifest(); m.pop("ref"); m["commit"] = "0" * len(self.commit)
         self.assertEqual(verify(self.repo, m)["status"], "unknown")
         m = self.manifest(); m["ref"] = "refs/heads/missing"
