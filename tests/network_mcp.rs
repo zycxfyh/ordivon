@@ -129,7 +129,7 @@ async fn official_client_tests_published_schema_both_results_and_all_argument_co
             let mut wrong=responses[index].clone(); wrong[key]=bad;
             assert!(!validator.is_valid(&wrong),"ambiguous advertised schema: {wrong}");
         }
-        for args in [json!({}),json!({"scope":"invalid"}),json!({"scope":1}),json!({"scope":"windows","port":9090}),json!({"scope":"windows","path":"/"}),json!({"scope":"windows","query":"up"}),json!({"scope":"Windows"}),json!({"scope":["windows"]})] {
+        for args in [json!({}),json!({"scope":"invalid"}),json!({"scope":1}),json!({"scope":"windows","port":9090}),json!({"scope":"windows","path":"/"}),json!({"scope":"windows","query":"up"}),json!({"scope":"Windows"}),json!({"scope":["windows"]}),json!({"scope":{"windows":null}}),json!({"scope":{"wsl":{}}})] {
             let bad=client.call_tool(call(TOOL,args)).await.unwrap();
             assert_eq!(bad.is_error,Some(true));assert_eq!(bad.content[0].as_text().unwrap().text,"INVALID_ARGUMENTS");assert!(bad.structured_content.is_none());
         }
