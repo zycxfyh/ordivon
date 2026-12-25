@@ -53,3 +53,36 @@ jobs:
           fi
           export ORDIVON_PI_VENDOR_CLI
           cargo +stable nextest run --locked --features mcp-test,pi-interop --test pi_mcp_discovery --no-tests fail --run-ignored all
+      - name: Verify actual Codex vendor discovery without a model or account
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CARGO_PROFILE_TEST_DEBUG: '0'
+        run: |
+          set -euo pipefail
+          vendor="$RUNNER_TEMP/ordivon-codex"
+          mkdir -p "$vendor"
+          if [ "$RUNNER_OS" = Windows ]; then
+            binary=codex-x86_64-pc-windows-msvc.exe
+          else
+            binary=codex-x86_64-unknown-linux-musl
+          fi
+          asset="$binary.tar.gz"
+          metadata="$(gh api repos/openai/codex/releases/latest --jq ". as \$release | .assets[] | select(.name == \"$asset\") | [\$release.tag_name, .digest, (.size|tostring)] | @tsv")"
+          IFS=$'\t' read -r tag digest size <<< "$metadata"
+          [[ "$tag" =~ ^rust-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ "$size" =~ ^[0-9]+$ ]]
+          # Bind download and contents to the same official release observation.
+          gh release download "$tag" --repo openai/codex --pattern "$asset" --dir "$vendor"
+          test "$(wc -c < "$vendor/$asset" | tr -d '[:space:]')" = "$size"
+          printf '%s  %s\n' "${digest#sha256:}" "$vendor/$asset" | sha256sum -c -
+          tar -xzf "$vendor/$asset" -C "$vendor" -- "$binary"
+          test "$("$vendor/$binary" --version)" = "codex-cli ${tag#rust-v}"
+          if [ "$RUNNER_OS" = Windows ]; then
+            ORDIVON_CODEX_VENDOR_CLI="$(cygpath -w "$vendor/$binary")"
+          else
+            ORDIVON_CODEX_VENDOR_CLI="$vendor/$binary"
+          fi
+          export ORDIVON_CODEX_VENDOR_CLI
+          cargo +stable nextest run --locked --features mcp-test,codex-interop --test codex_mcp_discovery --no-tests fail --run-ignored all
