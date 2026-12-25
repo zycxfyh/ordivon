@@ -7,7 +7,10 @@ use std::{
 };
 
 pub const DEFAULT_PORT: u16 = 9090;
-const MAX_AGE: u16 = 300;
+#[path = "network_state.rs"]
+mod state;
+pub use state::{Counts, State};
+use state::{MAX_AGE, classify_target};
 const MAX_BODY: u64 = 2_097_152;
 const MAX_VECTOR: usize = 4096;
 
@@ -46,24 +49,6 @@ impl Scope {
             }
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum State {
-    Healthy,
-    Degraded,
-    Unknown,
-}
-
-#[derive(Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct Counts {
-    pub healthy: u32,
-    pub failed: u32,
-    pub unknown: u32,
 }
 
 #[derive(Debug, Serialize)]
@@ -198,26 +183,14 @@ pub fn classify(
         .chain(t.keys())
         .collect::<BTreeSet<_>>()
     {
-        match (u.get(key), p.get(key), t.get(key)) {
-            (Some(&1.), Some(probe), Some(ts))
-                if (0.0..=f64::from(MAX_AGE)).contains(&(at - ts)) =>
-            {
-                if *probe == 1. {
-                    counts.healthy += 1;
-                } else {
-                    counts.failed += 1;
-                }
-            }
-            _ => counts.unknown += 1,
-        }
+        counts.record(classify_target(
+            u.get(key).copied(),
+            p.get(key).copied(),
+            t.get(key).copied(),
+            at,
+        ));
     }
-    let state = if counts.failed != 0 {
-        State::Degraded
-    } else if counts.unknown != 0 || counts.healthy == 0 {
-        State::Unknown
-    } else {
-        State::Healthy
-    };
+    let state = counts.state();
     Ok(Observation {
         schema_version: 1,
         scope,

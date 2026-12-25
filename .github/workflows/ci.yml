@@ -39,16 +39,33 @@ jobs:
     uses: ./.github/workflows/mcp.yml
     with:
       runner: windows-latest
+  formal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: mkdir -p target
+      - name: Model-check the production network-state kernel
+        uses: model-checking/kani-github-action@f838096619a707b0f6b2118cf435eaccfa33e51f # v1.1
+        with:
+          kani-version: latest
+          command: kani
+          args: proofs/network_state.rs --output-format terse -Z unstable-options --export-json target/kani-receipt.json --exact --harness target_partition --harness aggregate_empty --harness aggregate_induction
+      - name: Require all named reachability witnesses
+        run: jq -e -f proofs/network_witnesses.jq target/kani-receipt.json
   verify:
     if: ${{ always() }}
-    needs: [core, mcp_linux, mcp_windows]
+    needs: [core, mcp_linux, mcp_windows, formal]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Require all three independent successes
+      - name: Require all four independent successes
         env:
           CORE: ${{ needs.core.result }}
           MCP_LINUX: ${{ needs.mcp_linux.result }}
           MCP_WINDOWS: ${{ needs.mcp_windows.result }}
+          FORMAL: ${{ needs.formal.result }}
         run: |
-          test "$CORE" = success && test "$MCP_LINUX" = success && test "$MCP_WINDOWS" = success
+          test "$CORE" = success && test "$MCP_LINUX" = success && test "$MCP_WINDOWS" = success && test "$FORMAL" = success
