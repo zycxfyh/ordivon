@@ -10,3 +10,9 @@ run = "cargo nextest run --locked --features mcp-test --test network_mcp --no-te
 description = "Model-check the actual native network-state kernel with Kani (Linux)"
 tools = { "cargo:kani-verifier" = "latest" }
 run = "mkdir -p target && kani proofs/network_state.rs --output-format terse -Z export-json --export-json target/kani-receipt.json --exact --harness target_partition --harness aggregate_empty --harness aggregate_induction && jq -e -f proofs/network_witnesses.jq target/kani-receipt.json"
+
+[tasks."verify:pi"]
+description = "Qualify an existing Pi CLI against the actual Rust MCP server in a disposable isolated context"
+usage = 'arg "<pi>" help="Absolute executable path of the installed official Pi CLI"'
+run = 'ORDIVON_PI_VENDOR_CLI="$usage_pi" cargo nextest run --locked --features mcp-test,pi-interop --test pi_mcp_discovery --no-tests fail --run-ignored all'
+run_windows = 'set "ORDIVON_PI_VENDOR_CLI=%usage_pi%" && cargo nextest run --locked --features mcp-test,pi-interop --test pi_mcp_discovery --no-tests fail --run-ignored all'

@@ -36,3 +36,20 @@ jobs:
         env:
           CARGO_PROFILE_TEST_DEBUG: '0'
         run: cargo +stable nextest run --locked --features mcp-test --no-tests fail --run-ignored all -E '!binary(network_mcp)'
+      - name: Verify actual Pi vendor discovery without a model or account
+        shell: bash
+        env:
+          CARGO_PROFILE_TEST_DEBUG: '0'
+        run: |
+          node --version
+          vendor="$RUNNER_TEMP/ordivon-pi"
+          mkdir -p "$vendor"
+          npm install --prefix "$vendor" --engine-strict --no-save --package-lock=false --no-audit --no-fund @earendil-works/pi-coding-agent@latest
+          node -p "require(process.argv[1]).version" "$vendor/node_modules/@earendil-works/pi-coding-agent/package.json"
+          if [ "$RUNNER_OS" = Windows ]; then
+            ORDIVON_PI_VENDOR_CLI="$(cygpath -w "$vendor/node_modules/.bin/pi.cmd")"
+          else
+            ORDIVON_PI_VENDOR_CLI="$vendor/node_modules/.bin/pi"
+          fi
+          export ORDIVON_PI_VENDOR_CLI
+          cargo +stable nextest run --locked --features mcp-test,pi-interop --test pi_mcp_discovery --no-tests fail --run-ignored all
