@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "network-readout": {
+      "command": "python",
+      "args": [
+        "-m",
+        "plugins.network.mcp_stdio"
+      ]
+    }
+  }
+}
