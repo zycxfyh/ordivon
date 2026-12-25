@@ -49,3 +49,7 @@ jobs:
           sys.exit(not (result.testsRun > 0 and result.wasSuccessful()
                         and not result.skipped and not result.expectedFailures))
           PY
+      - name: Temporary synthetic cancellation observation
+        if: runner.os == 'Windows'
+        shell: bash
+        run: sleep 40

@@ -25,7 +25,6 @@ jobs:
     with:
       runner: ubuntu-latest
   mcp_windows:
-    if: ${{ false }}
     uses: ./.github/workflows/mcp.yml
     with:
       runner: windows-latest
