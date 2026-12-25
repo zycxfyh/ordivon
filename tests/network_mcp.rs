@@ -37,7 +37,11 @@ fn serve_prometheus(listener: TcpListener) -> f64 {
                 Err(e) => panic!("fixture expected {expected}: {e}"),
             }
         };
+        // Accepted sockets may inherit nonblocking mode on Windows.
+        conn.set_nonblocking(false).unwrap();
         conn.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        conn.set_write_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
         let mut reader = BufReader::new(&conn);
         let mut line = String::new();
         reader.read_line(&mut line).unwrap();

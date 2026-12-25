@@ -238,7 +238,11 @@ fn cli_responses<const N: usize, F: FnOnce(String) -> String + Send + 'static>(
                     Err(e) => panic!("expected loopback request: {e}"),
                 }
             };
+            // Accepted sockets may inherit nonblocking mode on Windows.
+            conn.set_nonblocking(false).unwrap();
             conn.set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                .unwrap();
+            conn.set_write_timeout(Some(std::time::Duration::from_secs(5)))
                 .unwrap();
             let mut reader = BufReader::new(&conn);
             let mut request = String::new();
