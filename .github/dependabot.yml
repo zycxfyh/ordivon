@@ -8,7 +8,7 @@ updates:
     open-pull-requests-limit: 10
     allow:
       - dependency-type: "all" # Include transitive lockfile updates.
-    versioning-strategy: increase-if-necessary
+    versioning-strategy: auto
     groups:
       cargo-compatible:
         update-types: ["minor", "patch"]
