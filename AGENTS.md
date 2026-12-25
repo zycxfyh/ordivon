@@ -1,3 +1,6 @@
-# Agent entry point
+# Ordivon
 
-Run `mise run --skip-tools --raw verify` (native Cargo + nextest) and `mise run --skip-tools --raw verify:mcp` for the optional Rust SDK protocol. Run `mise run --skip-tools --raw verify:formal` on Linux for the native Kani proofs. Run `mise run --skip-tools --raw verify:pi <absolute-pi-executable>` and `mise run --skip-tools --raw verify:codex <absolute-codex-executable>` for isolated vendor interoperability. Keep model output separate from independent evidence and distinguish source qualification from a deployed consumer. Never commit credentials, private receipts or data. Prefer existing native tools and vendor plugins, adapt by MCP only where necessary, and avoid a duplicate runtime.
+- **RSI:** Test the improvement method on fresh tasks against a baseline at equal cost. Keep grading independent.
+- **Memetics:** Trace claims to observations. Repetition is not independent evidence. For blind trials expose only the fixture, never the oracle or prior answers.
+
+Try deletion first. Run `mise run --skip-tools --raw verify`; see [mise.toml](mise.toml) for adapter and proof checks. Never commit private data or credentials.

@@ -1,3 +1,0 @@
-demo-sdk==2.4
-demo-base==2.0
-demo-ipc==312; sys_platform == 'win32'
