@@ -21,6 +21,14 @@ class DuplicateModel(ValueError):
     pass
 
 
+class ReservedAlias(ValueError):
+    pass
+
+
+def reject_constant(_value):
+    raise ValueError("non-JSON numeric constant")
+
+
 def unique_object(pairs):
     result = {}
     for key, value in pairs:
@@ -44,11 +52,11 @@ def read_bytes(path):
 
 
 def json_input(path):
-    return json.loads(read_bytes(path), object_pairs_hook=unique_object)
+    return json.loads(read_bytes(path), object_pairs_hook=unique_object, parse_constant=reject_constant)
 
 
 def model_id(provider, model):
-    if not all(isinstance(x, str) and x and not any(c.isspace() for c in x)
+    if not all(isinstance(x, str) and x and x.isprintable() and not any(c.isspace() for c in x)
                for x in (provider, model)) or "/" in provider:
         raise ValueError("invalid model identity")
     return provider + "/" + model
@@ -65,6 +73,8 @@ def expected_models(routes):
         raise ValueError("invalid route policy")
     result = {}
     for provider, route in routes.items():
+        if provider == "dispatch":  # virtual dispatch namespace, not a direct provider
+            raise ReservedAlias("alias in direct policy")
         if not isinstance(route["models"], list) or not route["models"]:
             raise ValueError("invalid route model list")
         for model in route["models"]:
@@ -74,13 +84,18 @@ def expected_models(routes):
 
 def rpc_responses(path):
     responses = {}
+    ids = set()
     for line in read_bytes(path).splitlines():
         if not line.strip():
             continue
-        row = json.loads(line, object_pairs_hook=unique_object)
-        command = row["command"]
-        if row["type"] != "response" or command not in ("get_available_models", "get_state"):
+        row = json.loads(line, object_pairs_hook=unique_object, parse_constant=reject_constant)
+        if not isinstance(row, dict) or set(row) != {"id","type","command","success","data"}:
+            raise ValueError("unexpected RPC envelope")
+        command, request_id = row["command"], row["id"]
+        if (row["type"] != "response" or command not in ("get_available_models", "get_state") or
+                not isinstance(request_id,str) or not request_id.strip() or request_id in ids):
             raise ValueError("unexpected RPC message")
+        ids.add(request_id)
         responses[command] = None if command in responses else row
     return responses
 
@@ -105,6 +120,8 @@ def pi_models(responses):
 
 
 def orca_models(data):
+    if data["ok"] is not True:
+        raise ValueError("native Orca response unavailable")
     models = data["result"]["models"]
     if not isinstance(models, list):
         raise ValueError("invalid Orca catalog")
@@ -138,10 +155,12 @@ def readback(args):
         catalog = verdict("VERIFIED" if equal else "FAILED", "EXACT_MODEL_SET" if equal else "MODEL_SET_MISMATCH",
                           expectedCount=len(expected), piCount=len(pi), orcaCount=len(orca))
         if not equal:
-            catalog.update(missingPi=sorted(expected.keys()-pi.keys()), extraPi=sorted(pi.keys()-expected.keys()),
-                           missingOrca=sorted(expected.keys()-orca.keys()), extraOrca=sorted(orca.keys()-expected.keys()))
+            catalog.update(missingPiCount=len(expected.keys()-pi.keys()), extraPiCount=len(pi.keys()-expected.keys()),
+                           missingOrcaCount=len(expected.keys()-orca.keys()), extraOrcaCount=len(orca.keys()-expected.keys()))
     except DuplicateModel:
         catalog = verdict("FAILED", "DUPLICATE_MODEL")
+    except ReservedAlias:
+        catalog = verdict("FAILED", "VIRTUAL_ALIAS_IN_DIRECT_POLICY")
     except INPUT_ERRORS:
         catalog = verdict("UNESTABLISHED", "CATALOG_INPUT_UNAVAILABLE")
 
@@ -165,7 +184,9 @@ def readback(args):
                      selected in expected and selected in pi and
                      pi[selected] == model["reasoning"] and (model["reasoning"] or effort == "off"))
             default = verdict("VERIFIED" if equal else "FAILED", "EXACT_FRESH_DEFAULT" if equal else "DEFAULT_MISMATCH",
-                              selectedModel=selected, thinkingLevel=effort)
+                              thinkingLevel=effort, selectedModelMatchesApproved=selected == args.approved_default)
+            if selected == args.approved_default and selected in expected and selected in pi:
+                default["selectedModel"] = selected
     except INPUT_ERRORS:
         default = verdict("UNESTABLISHED", "DEFAULT_INPUT_UNAVAILABLE")
 

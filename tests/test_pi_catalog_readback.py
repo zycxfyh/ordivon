@@ -24,7 +24,7 @@ def fixture():
                {"id":"state","type":"response","command":"get_state","success":True,
                 "data":{"model":primary.copy(),"thinkingLevel":"high","isStreaming":False,"messageCount":0,
                         "sessionId":"PRIVATE_SENTINEL"}}],
-        "orca":{"result":{"models":[{"id":"native-primary/model-a"},{"id":"native-secondary/model-b"}]}},
+        "orca":{"ok":True,"result":{"models":[{"id":"native-primary/model-a"},{"id":"native-secondary/model-b"}]}},
         "router":router,
         "binding":{"reference":"synthetic:PRIVATE_SENTINEL","digest":"sha256:"+hashlib.sha256(router).hexdigest(),
                    "standing":"VERIFIED"},
@@ -88,6 +88,14 @@ def test_non_reasoning_default_can_be_off(tmp_path):
     ("binding-failed-missing-digest","router","FAILED",1),
     ("binding-new-unverified","router","UNESTABLISHED",2),("binding-nonsha","router","UNESTABLISHED",2),
     ("binding-extra-field","router","UNESTABLISHED",2),
+    ("orca-ok-false","catalog","UNESTABLISHED",2),("orca-ok-integer","catalog","UNESTABLISHED",2),
+    ("orca-ok-missing","catalog","UNESTABLISHED",2),
+    ("rpc-extra-action","catalog","UNESTABLISHED",2),("rpc-unknown-outer","catalog","UNESTABLISHED",2),
+    ("rpc-duplicate-id","catalog","UNESTABLISHED",2),("rpc-missing-id","catalog","UNESTABLISHED",2),
+    ("rpc-nan","catalog","UNESTABLISHED",2),("orca-infinity","catalog","UNESTABLISHED",2),
+    ("routes-nan","catalog","UNESTABLISHED",2),("dispatch-in-all","catalog","FAILED",1),
+    ("extra-private-id","catalog","FAILED",1),("unapproved-selected-private-id","default","FAILED",1),
+    ("control-model-id","catalog","UNESTABLISHED",2),
 ])
 def test_fail_closed_native_claims(tmp_path,case,field,standing,code):
     data = fixture()
@@ -127,6 +135,27 @@ def test_fail_closed_native_claims(tmp_path,case,field,standing,code):
         data["binding"]["digest"]="sha256:"+"0"*64
     elif case == "binding-nonsha": data["binding"]["digest"]="git:"+"0"*40
     elif case == "binding-extra-field": data["binding"]["other"]="PRIVATE_SENTINEL"
+    elif case == "orca-ok-false": data["orca"]["ok"]=False
+    elif case == "orca-ok-integer": data["orca"]["ok"]=1
+    elif case == "orca-ok-missing": data["orca"].pop("ok")
+    elif case == "rpc-extra-action": data["rpc"][0]["action"]="unexpected"
+    elif case == "rpc-unknown-outer": data["rpc"][0]["other"]="unexpected"
+    elif case == "rpc-duplicate-id": data["rpc"][1]["id"]=data["rpc"][0]["id"]
+    elif case == "rpc-missing-id": data["rpc"][0].pop("id")
+    elif case == "rpc-nan": data["rpc"][0]["data"]["unrelated"]=float("nan")
+    elif case == "orca-infinity": data["orca"]["ignored"]=float("inf")
+    elif case == "routes-nan": data["routes"]["native-primary"]["ignored"]=float("nan")
+    elif case == "dispatch-in-all":
+        data["routes"]["dispatch"]={"models":["old-alias"]}
+        models.append({"provider":"dispatch","id":"old-alias","reasoning":True})
+        orca.append({"id":"dispatch/old-alias"})
+    elif case == "extra-private-id": orca.append({"id":"other/PRIVATE_SENTINEL"})
+    elif case == "unapproved-selected-private-id":
+        data["rpc"][1]["data"]["model"]["id"]="PRIVATE_SENTINEL"
+    elif case == "control-model-id":
+        data["routes"]["native-secondary"]["models"]=["model-\x00"]
+        models[1]["id"]="model-\x00"
+        orca[1]["id"]="native-secondary/model-\x00"
     actual, result = run(tmp_path,data)
     assert actual == code
     assert result[field]["standing"] == standing
