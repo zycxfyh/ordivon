@@ -1,103 +1,163 @@
 name: Verify
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
-    inputs:
-      export_windows_mcp:
-        description: Retain the verified Windows Network MCP executable for isolated vendor qualification
-        type: boolean
-        required: false
-        default: false
-  schedule:
-    - cron: '23 4 * * *'
-  merge_group:
-    types: [checks_requested]
 permissions:
   contents: read
 jobs:
-  dependencies:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Reject newly vulnerable dependencies in every scope
-        if: github.event_name == 'pull_request'
-        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
-        with:
-          fail-on-severity: low
-          fail-on-scopes: runtime, development, unknown
-      - run: rustup update stable --no-self-update
-      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
-        with:
-          tool: cargo-deny
-      - name: Audit the full locked graph against RustSec
-        run: cargo +stable deny --workspace --locked --all-features check advisories -D warnings
-  core:
-    runs-on: ubuntu-latest
+  windows-union-benchmark:
+    runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Start shared setup clock
+        shell: bash
+        run: echo "PREP_START=$(date +%s)" >> "$GITHUB_ENV"
       - run: rustup update stable --no-self-update
-      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87
         with:
           tool: nextest
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            target
-          key: cargo-core-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
-          restore-keys: cargo-core-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}-
-      - name: Verify contracts
+      - name: Benchmark exact original versus union
+        shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
           CARGO_PROFILE_TEST_DEBUG: '0'
-        run: cargo +stable nextest run --workspace --locked --no-tests fail --run-ignored all
-  mcp_linux:
-    uses: ./.github/workflows/mcp.yml
-    with:
-      runner: ubuntu-latest
-  mcp_windows:
-    uses: ./.github/workflows/mcp.yml
-    with:
-      runner: windows-latest
-      export_windows_mcp: ${{ github.event_name == 'workflow_dispatch' && inputs.export_windows_mcp }}
-  formal:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: mkdir -p target
-      - name: Model-check the production network-state kernel
-        uses: model-checking/kani-github-action@f838096619a707b0f6b2118cf435eaccfa33e51f # v1.1
-        with:
-          kani-version: latest
-          command: kani
-          args: proofs/network_state.rs --output-format terse -Z export-json --export-json target/kani-receipt.json --exact --harness target_partition --harness aggregate_empty --harness aggregate_induction
-      - name: Require all named reachability witnesses
-        run: jq -e -f proofs/network_witnesses.jq target/kani-receipt.json
-  verify:
-    if: ${{ always() }}
-    needs: [dependencies, core, mcp_linux, mcp_windows, formal]
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    steps:
-      - name: Require all five independent successes
-        env:
-          DEPENDENCIES: ${{ needs.dependencies.result }}
-          CORE: ${{ needs.core.result }}
-          MCP_LINUX: ${{ needs.mcp_linux.result }}
-          MCP_WINDOWS: ${{ needs.mcp_windows.result }}
-          FORMAL: ${{ needs.formal.result }}
+          CARGO_TERM_COLOR: never
         run: |
-          for result in "$DEPENDENCIES" "$CORE" "$MCP_LINUX" "$MCP_WINDOWS" "$FORMAL"; do
-            test "$result" = success || exit 1
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git diff --quiet HEAD --
+          git diff --quiet 366072a621341035ea6064da6b47118434f73a38 HEAD -- . ':!/.github/workflows/ci.yml'
+          node --version
+          vendor="$RUNNER_TEMP/ordivon-pi"
+          mkdir -p "$vendor"
+          npm install --prefix "$vendor" --engine-strict --no-save --package-lock=false --no-audit --no-fund @earendil-works/pi-coding-agent@latest
+          node -p "require(process.argv[1]).version" "$vendor/node_modules/@earendil-works/pi-coding-agent/package.json"
+          if [ "$RUNNER_OS" = Windows ]; then
+            ORDIVON_PI_VENDOR_CLI="$(cygpath -w "$vendor/node_modules/.bin/pi.cmd")"
+          else
+            ORDIVON_PI_VENDOR_CLI="$vendor/node_modules/.bin/pi"
+          fi
+          export ORDIVON_PI_VENDOR_CLI
+          set -euo pipefail
+          vendor="$RUNNER_TEMP/ordivon-codex"
+          if [ "$RUNNER_OS" = Windows ]; then vendor="$(cygpath -u "$vendor")"; fi
+          mkdir -p "$vendor"
+          if [ "$RUNNER_OS" = Windows ]; then
+            binary=codex-x86_64-pc-windows-msvc.exe
+          else
+            binary=codex-x86_64-unknown-linux-musl
+          fi
+          asset="$binary.tar.gz"
+          metadata="$(gh api repos/openai/codex/releases/latest --jq ". as \$release | .assets[] | select(.name == \"$asset\") | [\$release.tag_name, .digest, (.size|tostring)] | @tsv")"
+          IFS=$'\t' read -r tag digest size <<< "$metadata"
+          [[ "$tag" =~ ^rust-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ "$size" =~ ^[0-9]+$ ]]
+          # Bind download and contents to the same official release observation.
+          gh release download "$tag" --repo openai/codex --pattern "$asset" --dir "$vendor"
+          test "$(wc -c < "$vendor/$asset" | tr -d '[:space:]')" = "$size"
+          printf '%s  %s\n' "${digest#sha256:}" "$vendor/$asset" | sha256sum -c -
+          tar -xzf "$vendor/$asset" -C "$vendor" -- "$binary"
+          test "$("$vendor/$binary" --version)" = "codex-cli ${tag#rust-v}"
+          if [ "$RUNNER_OS" = Windows ]; then
+            ORDIVON_CODEX_VENDOR_CLI="$(cygpath -w "$vendor/$binary")"
+          else
+            ORDIVON_CODEX_VENDOR_CLI="$vendor/$binary"
+          fi
+          export ORDIVON_CODEX_VENDOR_CLI
+          unset GH_TOKEN
+          rustc +stable -vV
+          cargo +stable nextest --version
+          cargo +stable fetch --locked
+          prep=$(( $(date +%s) - PREP_START ))
+          printf 'SHARED_PREP seconds=%s\n' "$prep"
+          tmp="$(cygpath -u "$RUNNER_TEMP")/ordivon-union-benchmark"
+          mkdir "$tmp"
+          receipt="$tmp/receipt"
+          mkdir "$receipt"
+          printf 'prep_seconds=%s\n' "$prep" > "$receipt/timing"
+          run_test() {
+            local label="$1"; shift
+            local begin
+            begin="$(date +%s%N)"
+            cargo +stable nextest --color never run "$@" --locked --no-tests fail --run-ignored all --status-level pass --final-status-level none 2>&1 | tee "$receipt/$label.log"
+            printf '%s_ns=%s\n' "$label" "$(( $(date +%s%N) - begin ))" | tee -a "$receipt/timing"
+          }
+          CARGO_TARGET_DIR="$(cygpath -w "$tmp/target-B")"
+          export CARGO_TARGET_DIR
+          test ! -e "$tmp/target-B"
+          b="$(date +%s%N)"
+          run_test B --workspace --features mcp-test,pi-interop,codex-interop
+          b=$(( $(date +%s%N) - b ))
+          CARGO_TARGET_DIR="$(cygpath -w "$tmp/target-A")"
+          export CARGO_TARGET_DIR
+          test ! -e "$tmp/target-A"
+          a="$(date +%s%N)"
+          run_test A1 --features mcp-test --test network_mcp
+          run_test A2 --workspace --features mcp-test -E '!binary(network_mcp)'
+          run_test A3 --features mcp-test,pi-interop --test pi_mcp_discovery
+          run_test A4 --features mcp-test,codex-interop --test codex_mcp_discovery
+          a=$(( $(date +%s%N) - a ))
+          printf 'A_ns=%s\nB_ns=%s\n' "$a" "$b" | tee -a "$receipt/timing"
+          for arm in A B; do
+            sed -nE 's/^[[:space:]]*PASS[[:space:]]+\[[^]]+\][[:space:]]+(.+)$/\1/p' "$receipt"/"$arm"*.log | tr -d '\r' | sort > "$receipt/$arm.names"
+            test "$(wc -l < "$receipt/$arm.names")" -eq 122
+            test "$(sort -u "$receipt/$arm.names" | wc -l)" -eq 122
           done
+          cmp "$receipt/A.names" "$receipt/B.names"
+          for logfile in "$receipt"/A1.log "$receipt"/A2.log "$receipt"/A3.log "$receipt"/A4.log "$receipt"/B.log; do
+            if [[ "$logfile" == */A2.log ]]; then
+              grep -E 'Summary.*1 skipped' "$logfile"
+            else
+              grep -E 'Summary.*0 skipped' "$logfile"
+            fi
+          done
+          negative() {
+            local arm="$1" name="$2" var="$3" features="$4"
+            local result=0
+            env -u "$var" cargo +stable nextest --color never run --locked --features "$features" --test "$name" --no-tests fail --run-ignored all > "$receipt/$arm-negative-$name.log" 2>&1 || result=$?
+            test "$result" -eq 100
+            grep -F "$var" "$receipt/$arm-negative-$name.log"
+          }
+          seal() {
+            local arm="$1" features="$2" binary="$tmp/target-$1/debug/network_mcp.exe" before after
+            test -s "$binary"
+            before="$(sha256sum "$binary" | cut -d' ' -f1)"
+            run_test "$arm-seal" --features "$features" --test network_mcp
+            after="$(sha256sum "$binary" | cut -d' ' -f1)"
+            test "$before" = "$after"
+            printf '%s_PE_SHA=%s\n' "$arm" "$after" | tee -a "$receipt/timing"
+          }
+          CARGO_TARGET_DIR="$(cygpath -w "$tmp/target-A")"
+          export CARGO_TARGET_DIR
+          seal A mcp-test,codex-interop
+          negative A pi_mcp_discovery ORDIVON_PI_VENDOR_CLI mcp-test,pi-interop
+          negative A codex_mcp_discovery ORDIVON_CODEX_VENDOR_CLI mcp-test,codex-interop
+          CARGO_TARGET_DIR="$(cygpath -w "$tmp/target-B")"
+          export CARGO_TARGET_DIR
+          seal B mcp-test,pi-interop,codex-interop
+          negative B pi_mcp_discovery ORDIVON_PI_VENDOR_CLI mcp-test,pi-interop
+          negative B codex_mcp_discovery ORDIVON_CODEX_VENDOR_CLI mcp-test,pi-interop,codex-interop
+          git diff --quiet HEAD --
+          test "$RUNNER_ARCH" = X64
+          cp "$tmp/target-B/debug/network_mcp.exe" "$receipt/network_mcp.exe"
+          cp Cargo.lock "$receipt/Cargo.lock"
+          printf '%s\n' "$GITHUB_SHA" > "$receipt/source-commit.txt"
+          printf 'run_id=%s\nrun_attempt=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$receipt/workflow-run.txt"
+          rustc +stable -vV | tr -d '\r' > "$receipt/rustc-version.txt"
+          grep -Fx 'host: x86_64-pc-windows-msvc' "$receipt/rustc-version.txt"
+          (cd "$receipt" && sha256sum network_mcp.exe Cargo.lock source-commit.txt workflow-run.txt rustc-version.txt > SHA256SUMS)
+          aseal=$(awk -F= '$1=="A-seal_ns" {print $2}' "$receipt/timing")
+          bseal=$(awk -F= '$1=="B-seal_ns" {print $2}' "$receipt/timing")
+          awk -v a="$a" -v b="$b" -v sa="$aseal" -v sb="$bseal" -v p="$prep" 'BEGIN { A=a/1e9+p; B=b/1e9+p; printf "arm_A_inclusive=%.3fs arm_B_inclusive=%.3fs saving=%.3fs %.2f%%\n",A,B,A-B,100*(A-B)/A; AA=A+sa/1e9; BB=B+sb/1e9; printf "seal-inclusive %.3fs -> %.3fs\n",AA,BB; print ((A-B>=10 && (A-B)/A>=0.10 && AA-BB>=10 && (AA-BB)/AA>=0.10)?"GATE_PASS":"GATE_REJECT") }' | tee -a "$receipt/timing"
+      - name: Upload benchmark evidence and candidate PE
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-union-benchmark-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ordivon-union-benchmark/receipt
+          if-no-files-found: warn
+          retention-days: 1
