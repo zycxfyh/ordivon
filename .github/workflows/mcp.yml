@@ -32,15 +32,11 @@ jobs:
           key: cargo-mcp-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: cargo-mcp-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}-
       - name: Exercise real synthetic stdio and require a passing test
+        if: runner.os != 'Windows'
         env:
           CARGO_PROFILE_TEST_DEBUG: '0'
         run: cargo +stable nextest run --locked --features mcp-test --test network_mcp --no-tests fail --run-ignored all
-      - name: Qualify portable core and plugin contracts on Windows as well
-        if: runner.os == 'Windows'
-        env:
-          CARGO_PROFILE_TEST_DEBUG: '0'
-        run: cargo +stable nextest run --workspace --locked --features mcp-test --no-tests fail --run-ignored all -E '!binary(network_mcp)'
-      - name: Verify actual Pi vendor discovery without a model or account
+      - name: Provision Pi and qualify native discovery on Linux without a model or account
         shell: bash
         env:
           CARGO_PROFILE_TEST_DEBUG: '0'
@@ -51,13 +47,14 @@ jobs:
           npm install --prefix "$vendor" --engine-strict --no-save --package-lock=false --no-audit --no-fund @earendil-works/pi-coding-agent@latest
           node -p "require(process.argv[1]).version" "$vendor/node_modules/@earendil-works/pi-coding-agent/package.json"
           if [ "$RUNNER_OS" = Windows ]; then
-            ORDIVON_PI_VENDOR_CLI="$(cygpath -w "$vendor/node_modules/.bin/pi.cmd")"
+            native_cli="$(cygpath -w "$vendor/node_modules/.bin/pi.cmd")"
+            test -n "$native_cli"
+            printf 'ORDIVON_PI_VENDOR_CLI=%s\n' "$native_cli" >> "$GITHUB_ENV"
           else
-            ORDIVON_PI_VENDOR_CLI="$vendor/node_modules/.bin/pi"
+            export ORDIVON_PI_VENDOR_CLI="$vendor/node_modules/.bin/pi"
+            cargo +stable nextest run --locked --features mcp-test,pi-interop --test pi_mcp_discovery --no-tests fail --run-ignored all
           fi
-          export ORDIVON_PI_VENDOR_CLI
-          cargo +stable nextest run --locked --features mcp-test,pi-interop --test pi_mcp_discovery --no-tests fail --run-ignored all
-      - name: Verify actual Codex vendor discovery without a model or account
+      - name: Provision Codex and qualify native discovery on Linux without a model or account
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -80,17 +77,24 @@ jobs:
           [[ "$size" =~ ^[0-9]+$ ]]
           # Bind download and contents to the same official release observation.
           gh release download "$tag" --repo openai/codex --pattern "$asset" --dir "$vendor"
+          unset GH_TOKEN
           test "$(wc -c < "$vendor/$asset" | tr -d '[:space:]')" = "$size"
           printf '%s  %s\n' "${digest#sha256:}" "$vendor/$asset" | sha256sum -c -
           tar -xzf "$vendor/$asset" -C "$vendor" -- "$binary"
           test "$("$vendor/$binary" --version)" = "codex-cli ${tag#rust-v}"
           if [ "$RUNNER_OS" = Windows ]; then
-            ORDIVON_CODEX_VENDOR_CLI="$(cygpath -w "$vendor/$binary")"
+            native_cli="$(cygpath -w "$vendor/$binary")"
+            test -n "$native_cli"
+            printf 'ORDIVON_CODEX_VENDOR_CLI=%s\n' "$native_cli" >> "$GITHUB_ENV"
           else
-            ORDIVON_CODEX_VENDOR_CLI="$vendor/$binary"
+            export ORDIVON_CODEX_VENDOR_CLI="$vendor/$binary"
+            cargo +stable nextest run --locked --features mcp-test,codex-interop --test codex_mcp_discovery --no-tests fail --run-ignored all
           fi
-          export ORDIVON_CODEX_VENDOR_CLI
-          cargo +stable nextest run --locked --features mcp-test,codex-interop --test codex_mcp_discovery --no-tests fail --run-ignored all
+      - name: Qualify all native Windows protocol, core, plugin and vendor contracts
+        if: runner.os == 'Windows'
+        env:
+          CARGO_PROFILE_TEST_DEBUG: '0'
+        run: cargo +stable nextest run --workspace --locked --features mcp-test,pi-interop,codex-interop --no-tests fail --run-ignored all
       - name: Bind verified Windows Network MCP artifact
         if: ${{ success() && github.event_name == 'workflow_dispatch' && runner.os == 'Windows' && inputs.export_windows_mcp }}
         shell: bash
@@ -104,10 +108,10 @@ jobs:
           git diff --quiet HEAD --
           test "$RUNNER_ARCH" = X64
           test -s target/debug/network_mcp.exe
-          # Re-run the real protocol suite using the final Codex test features.
+          # Re-run the real protocol suite with the same workspace feature set.
           # Refuse any byte drift before sealing the already-qualified executable.
           pe_before="$(sha256sum target/debug/network_mcp.exe | cut -d ' ' -f1)"
-          cargo +stable nextest run --locked --features mcp-test,codex-interop --test network_mcp --no-tests fail --run-ignored all
+          cargo +stable nextest run --workspace --locked --features mcp-test,pi-interop,codex-interop --test network_mcp --no-tests fail --run-ignored all
           pe_after="$(sha256sum target/debug/network_mcp.exe | cut -d ' ' -f1)"
           test "$pe_before" = "$pe_after"
           git diff --quiet HEAD --
