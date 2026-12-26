@@ -4,19 +4,19 @@ on:
 permissions:
   contents: read
 jobs:
-  windows-union-qualification:
+  windows-union-workspace-qualification:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 4
+          fetch-depth: 5
       - run: rustup update stable --no-self-update
       - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87
         with:
           tool: nextest
-      - name: Qualify only outstanding native union controls
+      - name: Install official Pi and Codex vendors
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -55,6 +55,7 @@ jobs:
           [[ "$size" =~ ^[0-9]+$ ]]
           # Bind download and contents to the same official release observation.
           gh release download "$tag" --repo openai/codex --pattern "$asset" --dir "$vendor"
+          unset GH_TOKEN
           test "$(wc -c < "$vendor/$asset" | tr -d '[:space:]')" = "$size"
           printf '%s  %s\n' "${digest#sha256:}" "$vendor/$asset" | sha256sum -c -
           tar -xzf "$vendor/$asset" -C "$vendor" -- "$binary"
@@ -65,11 +66,19 @@ jobs:
             ORDIVON_CODEX_VENDOR_CLI="$vendor/$binary"
           fi
           export ORDIVON_CODEX_VENDOR_CLI
-          unset GH_TOKEN
+          printf 'ORDIVON_PI_VENDOR_CLI=%s\nORDIVON_CODEX_VENDOR_CLI=%s\n' "$ORDIVON_PI_VENDOR_CLI" "$ORDIVON_CODEX_VENDOR_CLI" >> "$GITHUB_ENV"
+      - name: Independently qualify workspace positive seal and missing vendors
+        shell: bash
+        env:
+          CARGO_PROFILE_TEST_DEBUG: '0'
+          CARGO_TERM_COLOR: never
+        run: |
+          set -euo pipefail
+          test -z "${GH_TOKEN:-}"
           rustc +stable -vV
           cargo +stable nextest --version
           cargo +stable fetch --locked
-          tmp="$(cygpath -u "$RUNNER_TEMP")/ordivon-union-qualification"
+          tmp="$(cygpath -u "$RUNNER_TEMP")/ordivon-union-workspace-qualification"
           mkdir "$tmp"
           receipt="$tmp/receipt"
           mkdir "$receipt"
@@ -93,27 +102,36 @@ jobs:
           binary="$tmp/target-B/debug/network_mcp.exe"
           test -s "$binary"
           before="$(sha256sum "$binary" | cut -d' ' -f1)"
-          run_test B-seal --features "$features" --test network_mcp
-          grep -E 'Summary.*1 test run: 1 passed, 0 skipped' "$receipt/B-seal.log"
-          after="$(sha256sum "$binary" | cut -d' ' -f1)"
-          test "$before" = "$after"
-          printf 'B_PE_BEFORE=%s\nB_PE_AFTER=%s\n' "$before" "$after" | tee -a "$receipt/timing"
+          printf 'B_PE_BEFORE=%s\n' "$before" | tee -a "$receipt/timing"
+          printf '%s\n' 'seal_command=cargo +stable nextest run --workspace --locked --features mcp-test,pi-interop,codex-interop --test network_mcp --no-tests fail --run-ignored all'
+          seal_exit=0
+          cargo +stable nextest --color never run --workspace --locked --features "$features" --test network_mcp --no-tests fail --run-ignored all --status-level pass --final-status-level none > "$receipt/B-seal.log" 2>&1 || seal_exit=$?
+          cat "$receipt/B-seal.log"
+          after=MISSING
+          if test -s "$binary"; then after="$(sha256sum "$binary" | cut -d' ' -f1)"; fi
+          seal=FAIL
+          if test "$seal_exit" -eq 0 && grep -Eq 'Summary.*1 test run: 1 passed, 0 skipped' "$receipt/B-seal.log" && test "$before" = "$after"; then seal=PASS; fi
+          printf 'B_PE_AFTER=%s\nseal_exit=%s\nseal=%s\n' "$after" "$seal_exit" "$seal" | tee -a "$receipt/timing"
           negative() {
-            local name="$1" var="$2" expected_message="$3" summary="$4" expected_count="$5"
-            local result=0 log="$receipt/B-negative-$1.log"
-            env -u "$var" cargo +stable nextest --color never run --locked --features "$features" --test "$name" --no-tests fail --run-ignored all --no-fail-fast > "$log" 2>&1 || result=$?
-            test "$result" -eq 100
-            grep -F "$summary" "$log"
-            test "$(grep -Fc "$expected_message" "$log")" -eq "$expected_count"
-            printf '%s_negative_exit=%s\n' "$name" "$result" | tee -a "$receipt/timing"
+            local name="$1" var="$2" message="$3" summary="$4" count="$5"
+            local result=0 log="$receipt/B-negative-$1.log" disposition=FAIL
+            printf 'negative_command=env -u %s cargo +stable nextest run --workspace --locked --features %s --test %s --no-tests fail --run-ignored all --no-fail-fast\n' "$var" "$features" "$name"
+            env -u "$var" cargo +stable nextest --color never run --workspace --locked --features "$features" --test "$name" --no-tests fail --run-ignored all --no-fail-fast > "$log" 2>&1 || result=$?
+            cat "$log"
+            grep -F "ordivon::$name " "$receipt/B.names" > "$receipt/$name.expected-negative.names" || true
+            sed -nE 's/^[[:space:]]*FAIL[[:space:]]+\[[^]]+\][[:space:]]+\([[:space:]]*[0-9]+\/[[:space:]]*[0-9]+\)[[:space:]]+(.+)$/\1/p' "$log" | tr -d '\r' | LC_ALL=C sort -u > "$receipt/$name.actual-negative.names"
+            if test "$result" -eq 100 && grep -Fq "$summary" "$log" && test "$(grep -Fc "$message" "$log")" -eq "$count" && cmp -s "$receipt/$name.expected-negative.names" "$receipt/$name.actual-negative.names" && test "$(wc -l < "$receipt/$name.actual-negative.names")" -eq "$count"; then disposition=PASS; fi
+            printf '%s_negative_exit=%s\n%s_negative=%s\n' "$name" "$result" "$name" "$disposition" | tee -a "$receipt/timing"
           }
           negative pi_mcp_discovery ORDIVON_PI_VENDOR_CLI 'set ORDIVON_PI_VENDOR_CLI to the installed native Pi CLI; this qualification cannot be skipped' '2 tests run: 0 passed, 2 failed, 0 skipped' 2
           negative codex_mcp_discovery ORDIVON_CODEX_VENDOR_CLI 'select the existing official Codex CLI by absolute native executable path' '1 test run: 0 passed, 1 failed, 0 skipped' 1
-          for name in pi_mcp_discovery codex_mcp_discovery; do
-            grep -F "ordivon::$name " "$receipt/B.names" > "$receipt/$name.expected-negative.names"
-            sed -nE 's/^[[:space:]]*FAIL[[:space:]]+\[[^]]+\][[:space:]]+\([[:space:]]*[0-9]+\/[[:space:]]*[0-9]+\)[[:space:]]+(.+)$/\1/p' "$receipt/B-negative-$name.log" | tr -d '\r' | LC_ALL=C sort -u > "$receipt/$name.actual-negative.names"
-            cmp "$receipt/$name.expected-negative.names" "$receipt/$name.actual-negative.names"
-          done
+          final=MISSING
+          if test -s "$binary"; then final="$(sha256sum "$binary" | cut -d' ' -f1)"; fi
+          printf 'B_PE_FINAL=%s\n' "$final" | tee -a "$receipt/timing"
+          grep -Fx 'seal=PASS' "$receipt/timing"
+          grep -Fx 'pi_mcp_discovery_negative=PASS' "$receipt/timing"
+          grep -Fx 'codex_mcp_discovery_negative=PASS' "$receipt/timing"
+          test "$before" = "$final"
           git diff --quiet HEAD --
           test "$RUNNER_ARCH" = X64
           test "$after" = "$(sha256sum "$binary" | cut -d' ' -f1)"
@@ -131,7 +149,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: windows-union-qualification-${{ github.sha }}-attempt-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/ordivon-union-qualification/receipt
+          name: windows-union-workspace-qualification-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ordivon-union-workspace-qualification/receipt
           if-no-files-found: warn
           retention-days: 1
