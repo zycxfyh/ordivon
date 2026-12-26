@@ -4,22 +4,19 @@ on:
 permissions:
   contents: read
 jobs:
-  windows-union-benchmark:
+  windows-union-qualification:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 3
-      - name: Start shared setup clock
-        shell: bash
-        run: echo "PREP_START=$(date +%s)" >> "$GITHUB_ENV"
+          fetch-depth: 4
       - run: rustup update stable --no-self-update
       - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87
         with:
           tool: nextest
-      - name: Benchmark exact original versus union
+      - name: Qualify only outstanding native union controls
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -72,13 +69,10 @@ jobs:
           rustc +stable -vV
           cargo +stable nextest --version
           cargo +stable fetch --locked
-          prep=$(( $(date +%s) - PREP_START ))
-          printf 'SHARED_PREP seconds=%s\n' "$prep"
-          tmp="$(cygpath -u "$RUNNER_TEMP")/ordivon-union-benchmark"
+          tmp="$(cygpath -u "$RUNNER_TEMP")/ordivon-union-qualification"
           mkdir "$tmp"
           receipt="$tmp/receipt"
           mkdir "$receipt"
-          printf 'prep_seconds=%s\n' "$prep" > "$receipt/timing"
           run_test() {
             local label="$1"; shift
             local begin
@@ -89,71 +83,55 @@ jobs:
           CARGO_TARGET_DIR="$(cygpath -w "$tmp/target-B")"
           export CARGO_TARGET_DIR
           test ! -e "$tmp/target-B"
-          b="$(date +%s%N)"
-          run_test B --workspace --features mcp-test,pi-interop,codex-interop
-          b=$(( $(date +%s%N) - b ))
-          CARGO_TARGET_DIR="$(cygpath -w "$tmp/target-A")"
-          export CARGO_TARGET_DIR
-          test ! -e "$tmp/target-A"
-          a="$(date +%s%N)"
-          run_test A1 --features mcp-test --test network_mcp
-          run_test A2 --workspace --features mcp-test -E '!binary(network_mcp)'
-          run_test A3 --features mcp-test,pi-interop --test pi_mcp_discovery
-          run_test A4 --features mcp-test,codex-interop --test codex_mcp_discovery
-          a=$(( $(date +%s%N) - a ))
-          printf 'A_ns=%s\nB_ns=%s\n' "$a" "$b" | tee -a "$receipt/timing"
-          for arm in A B; do
-            sed -nE 's/^[[:space:]]*PASS[[:space:]]+\[[^]]+\][[:space:]]+\([[:space:]]*[0-9]+\/[[:space:]]*[0-9]+\)[[:space:]]+(.+)$/\1/p' "$receipt"/"$arm"*.log | tr -d '\r' | sort > "$receipt/$arm.names"
-            test "$(wc -l < "$receipt/$arm.names")" -eq 122
-            test "$(sort -u "$receipt/$arm.names" | wc -l)" -eq 122
-          done
-          cmp "$receipt/A.names" "$receipt/B.names"
-          for logfile in "$receipt"/A1.log "$receipt"/A2.log "$receipt"/A3.log "$receipt"/A4.log "$receipt"/B.log; do
-            grep -E 'Summary.*0 skipped' "$logfile"
-          done
+          features=mcp-test,pi-interop,codex-interop
+          run_test B --workspace --features "$features"
+          grep -E 'Summary.*122 tests run: 122 passed, 0 skipped' "$receipt/B.log"
+          sed -nE 's/^[[:space:]]*PASS[[:space:]]+\[[^]]+\][[:space:]]+\([[:space:]]*[0-9]+\/[[:space:]]*[0-9]+\)[[:space:]]+(.+)$/\1/p' "$receipt/B.log" | tr -d '\r' | LC_ALL=C sort > "$receipt/B.names"
+          test "$(wc -l < "$receipt/B.names")" -eq 122
+          test "$(sort -u "$receipt/B.names" | wc -l)" -eq 122
+          printf '%s  %s\n' b54a76d1a7f1ee2743dc0da78f91238a562969ccb80b60fad2a39a5825a72a15 "$receipt/B.names" | sha256sum -c -
+          binary="$tmp/target-B/debug/network_mcp.exe"
+          test -s "$binary"
+          before="$(sha256sum "$binary" | cut -d' ' -f1)"
+          run_test B-seal --features "$features" --test network_mcp
+          grep -E 'Summary.*1 test run: 1 passed, 0 skipped' "$receipt/B-seal.log"
+          after="$(sha256sum "$binary" | cut -d' ' -f1)"
+          test "$before" = "$after"
+          printf 'B_PE_BEFORE=%s\nB_PE_AFTER=%s\n' "$before" "$after" | tee -a "$receipt/timing"
           negative() {
-            local arm="$1" name="$2" var="$3" features="$4"
-            local result=0
-            env -u "$var" cargo +stable nextest --color never run --locked --features "$features" --test "$name" --no-tests fail --run-ignored all > "$receipt/$arm-negative-$name.log" 2>&1 || result=$?
+            local name="$1" var="$2" expected_message="$3" summary="$4" expected_count="$5"
+            local result=0 log="$receipt/B-negative-$1.log"
+            env -u "$var" cargo +stable nextest --color never run --locked --features "$features" --test "$name" --no-tests fail --run-ignored all --no-fail-fast > "$log" 2>&1 || result=$?
             test "$result" -eq 100
-            grep -F "$var" "$receipt/$arm-negative-$name.log"
+            grep -F "$summary" "$log"
+            test "$(grep -Fc "$expected_message" "$log")" -eq "$expected_count"
+            printf '%s_negative_exit=%s\n' "$name" "$result" | tee -a "$receipt/timing"
           }
-          seal() {
-            local arm="$1" features="$2" binary="$tmp/target-$1/debug/network_mcp.exe" before after
-            test -s "$binary"
-            before="$(sha256sum "$binary" | cut -d' ' -f1)"
-            run_test "$arm-seal" --features "$features" --test network_mcp
-            after="$(sha256sum "$binary" | cut -d' ' -f1)"
-            test "$before" = "$after"
-            printf '%s_PE_SHA=%s\n' "$arm" "$after" | tee -a "$receipt/timing"
-          }
-          CARGO_TARGET_DIR="$(cygpath -w "$tmp/target-A")"
-          export CARGO_TARGET_DIR
-          seal A mcp-test,codex-interop
-          negative A pi_mcp_discovery ORDIVON_PI_VENDOR_CLI mcp-test,pi-interop
-          negative A codex_mcp_discovery ORDIVON_CODEX_VENDOR_CLI mcp-test,codex-interop
-          CARGO_TARGET_DIR="$(cygpath -w "$tmp/target-B")"
-          export CARGO_TARGET_DIR
-          seal B mcp-test,pi-interop,codex-interop
-          negative B pi_mcp_discovery ORDIVON_PI_VENDOR_CLI mcp-test,pi-interop,codex-interop
-          negative B codex_mcp_discovery ORDIVON_CODEX_VENDOR_CLI mcp-test,pi-interop,codex-interop
+          negative pi_mcp_discovery ORDIVON_PI_VENDOR_CLI 'set ORDIVON_PI_VENDOR_CLI to the installed native Pi CLI; this qualification cannot be skipped' '2 tests run: 0 passed, 2 failed, 0 skipped' 2
+          negative codex_mcp_discovery ORDIVON_CODEX_VENDOR_CLI 'select the existing official Codex CLI by absolute native executable path' '1 test run: 0 passed, 1 failed, 0 skipped' 1
+          for name in pi_mcp_discovery codex_mcp_discovery; do
+            grep -F "ordivon::$name " "$receipt/B.names" > "$receipt/$name.expected-negative.names"
+            sed -nE 's/^[[:space:]]*FAIL[[:space:]]+\[[^]]+\][[:space:]]+\([[:space:]]*[0-9]+\/[[:space:]]*[0-9]+\)[[:space:]]+(.+)$/\1/p' "$receipt/B-negative-$name.log" | tr -d '\r' | LC_ALL=C sort -u > "$receipt/$name.actual-negative.names"
+            cmp "$receipt/$name.expected-negative.names" "$receipt/$name.actual-negative.names"
+          done
           git diff --quiet HEAD --
           test "$RUNNER_ARCH" = X64
-          cp "$tmp/target-B/debug/network_mcp.exe" "$receipt/network_mcp.exe"
+          test "$after" = "$(sha256sum "$binary" | cut -d' ' -f1)"
+          cp "$binary" "$receipt/network_mcp.exe"
+          cmp "$binary" "$receipt/network_mcp.exe"
           cp Cargo.lock "$receipt/Cargo.lock"
+          cmp Cargo.lock "$receipt/Cargo.lock"
+          printf '%s\n' 366072a621341035ea6064da6b47118434f73a38 > "$receipt/source-base.txt"
           printf '%s\n' "$GITHUB_SHA" > "$receipt/source-commit.txt"
           printf 'run_id=%s\nrun_attempt=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$receipt/workflow-run.txt"
           rustc +stable -vV | tr -d '\r' > "$receipt/rustc-version.txt"
           grep -Fx 'host: x86_64-pc-windows-msvc' "$receipt/rustc-version.txt"
-          (cd "$receipt" && sha256sum network_mcp.exe Cargo.lock source-commit.txt workflow-run.txt rustc-version.txt > SHA256SUMS)
-          aseal=$(awk -F= '$1=="A-seal_ns" {print $2}' "$receipt/timing")
-          bseal=$(awk -F= '$1=="B-seal_ns" {print $2}' "$receipt/timing")
-          awk -v a="$a" -v b="$b" -v sa="$aseal" -v sb="$bseal" -v p="$prep" 'BEGIN { A=a/1e9+p; B=b/1e9+p; printf "arm_A_inclusive=%.3fs arm_B_inclusive=%.3fs saving=%.3fs %.2f%%\n",A,B,A-B,100*(A-B)/A; AA=A+sa/1e9; BB=B+sb/1e9; printf "seal-inclusive %.3fs -> %.3fs\n",AA,BB; print ((A-B>=10 && (A-B)/A>=0.10 && AA-BB>=10 && (AA-BB)/AA>=0.10)?"GATE_PASS":"GATE_REJECT") }' | tee -a "$receipt/timing"
+          (cd "$receipt" && sha256sum network_mcp.exe Cargo.lock source-commit.txt source-base.txt workflow-run.txt rustc-version.txt > SHA256SUMS)
       - name: Upload benchmark evidence and candidate PE
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: windows-union-benchmark-${{ github.sha }}-attempt-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/ordivon-union-benchmark/receipt
+          name: windows-union-qualification-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ordivon-union-qualification/receipt
           if-no-files-found: warn
           retention-days: 1
