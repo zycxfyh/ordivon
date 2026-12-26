@@ -41,7 +41,7 @@
   "integrity": {
     "algorithm": "sha256",
     "canonicalization": "ordivon-canonical-json-v1",
-    "payloadDigest": "sha256:7e22677300c90dc11dd93c528e5605a377a1a6339980bc66a875edf6b9c2b4e5"
+    "payloadDigest": "sha256:052d5832548e324aa9e68d14d0e263ab3860e0c1e972066fb7cd4dad4960a436"
   },
   "kind": "ordivon.evaluation-task",
   "knownLimitations": [
@@ -58,7 +58,7 @@
   ],
   "objective": "Repair the synthetic PEP 508 pin projection by modifying requirements.lock only. Satisfy all four target environments using the provided finite catalog.",
   "oracle": {
-    "digest": "sha256:bd3f535efecd35a55085f1e8815b8c49fd5f6ae82182c7cc686aa36011fc6344",
+    "digest": "sha256:d67082e5f0d7e4415ccaed61e26b97ea6067767376c341f9bc471d6d682f3085",
     "expectedDigest": "sha256:496ae5514d5bfc467c6836a140212f3894363b4af149dfa543c589b82bd403e2",
     "kind": "independent-native-rust",
     "path": "src/evals.rs",
@@ -67,12 +67,12 @@
       "path": "src/strict_json.rs"
     }
   },
-  "previousTaskPayloadDigest": "sha256:58ec0bf79eb17a61e361cbfa577a5b3f204e609ee80ff3c5b575bb64fafebbce",
+  "previousTaskPayloadDigest": "sha256:7e22677300c90dc11dd93c528e5605a377a1a6339980bc66a875edf6b9c2b4e5",
   "reproducibility": {
     "cleanRebuildTrials": 3,
     "requiredAgreement": 3
   },
   "schemaVersion": 1,
   "taskId": "CROSS-TARGET-DEPENDENCY-CLOSURE-007",
-  "taskVersion": 3
+  "taskVersion": 4
 }

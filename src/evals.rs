@@ -1,5 +1,5 @@
-//! Deterministic, offline grading for the four portable historical-pattern fixtures.
-//! The candidate supplies an answer, not the reference or the set of case identities.
+//! Offline grading of the four historical-pattern fixtures. Only the trusted checkout defines the cases.
+use crate::strict_json;
 use clap::ValueEnum;
 use pep508_rs::{
     MarkerEnvironment, MarkerEnvironmentBuilder, MarkerWarningKind, Requirement, VerbatimUrl,
@@ -30,50 +30,55 @@ pub enum Family {
     #[value(name = "009")]
     Disk,
 }
+
+struct Task {
+    dir: &'static str,
+    answer: &'static str,
+    inputs: &'static [&'static str],
+    baseline_answer: bool,
+    oracle: &'static str,
+    limit: u64,
+    total: usize,
+}
 impl Family {
-    fn dir(self) -> &'static str {
+    fn task(self) -> Task {
         match self {
-            Self::Evidence => "harness-evidence-interpretation-006",
-            Self::Closure => "cross-target-dependency-closure-007",
-            Self::Handoff => "native-handoff-settlement-008",
-            Self::Disk => "vhd-space-evidence-009",
-        }
-    }
-    fn output(self) -> &'static str {
-        match self {
-            Self::Evidence => "decisions.json",
-            Self::Closure => "requirements.lock",
-            Self::Handoff => "plan.json",
-            Self::Disk => "result.json",
-        }
-    }
-    fn reference(self) -> &'static str {
-        match self {
-            Self::Evidence => "oracle/expected.json",
-            Self::Closure => "oracle/reference.lock",
-            _ => "oracle/reference.json",
-        }
-    }
-    fn inputs(self) -> &'static [&'static str] {
-        if self == Self::Closure {
-            &["README.md", "catalog.json", "requirements.in"]
-        } else {
-            &["README.md", "cases.json"]
-        }
-    }
-    fn limit(self) -> u64 {
-        match self {
-            Self::Evidence => 16_384,
-            Self::Closure => 8_192,
-            _ => 32_768,
-        }
-    }
-    fn total(self) -> usize {
-        match self {
-            Self::Evidence => 13,
-            Self::Closure => 4,
-            Self::Handoff => 11,
-            Self::Disk => 7,
+            Self::Evidence => Task {
+                dir: "harness-evidence-interpretation-006",
+                answer: "decisions.json",
+                inputs: &["README.md", "cases.json"],
+                baseline_answer: false,
+                oracle: "oracle/expected.json",
+                limit: 16_384,
+                total: 13,
+            },
+            Self::Closure => Task {
+                dir: "cross-target-dependency-closure-007",
+                answer: "requirements.lock",
+                inputs: &["README.md", "catalog.json", "requirements.in"],
+                baseline_answer: true,
+                oracle: "oracle/reference.lock",
+                limit: 8_192,
+                total: 4,
+            },
+            Self::Handoff => Task {
+                dir: "native-handoff-settlement-008",
+                answer: "plan.json",
+                inputs: &["README.md", "cases.json"],
+                baseline_answer: false,
+                oracle: "oracle/reference.json",
+                limit: 32_768,
+                total: 11,
+            },
+            Self::Disk => Task {
+                dir: "vhd-space-evidence-009",
+                answer: "result.json",
+                inputs: &["README.md", "cases.json"],
+                baseline_answer: false,
+                oracle: "oracle/reference.json",
+                limit: 32_768,
+                total: 7,
+            },
         }
     }
 }
@@ -99,6 +104,7 @@ pub enum Report {
         incorrect: Vec<String>,
     },
 }
+
 impl Report {
     fn scored(total: usize, mut incorrect: Vec<String>) -> Self {
         incorrect.sort();
@@ -143,6 +149,7 @@ fn file(path: &Path, limit: u64) -> Option<Vec<u8>> {
         .ok()?;
     (bytes.len() as u64 <= limit).then_some(bytes)
 }
+
 fn entries(dir: &Path) -> Option<BTreeSet<String>> {
     if !dir.symlink_metadata().ok()?.is_dir() {
         return None;
@@ -152,6 +159,7 @@ fn entries(dir: &Path) -> Option<BTreeSet<String>> {
         .map(|e| e.ok()?.file_name().into_string().ok())
         .collect()
 }
+
 fn digest(data: &[u8]) -> String {
     format!("sha256:{}", hex::encode(Sha256::digest(data)))
 }
@@ -159,91 +167,90 @@ fn canonical(mut v: Value) -> Option<String> {
     v.sort_all_objects();
     Some(digest(&serde_json::to_vec(&v).ok()?))
 }
-fn qualification(root: &Path, f: Family) -> Option<(BTreeMap<String, Vec<u8>>, Vec<u8>)> {
-    let base = root.join("evals").join(f.dir());
-    let fixture = base.join("fixture");
-    let mut m = json_value(&file(&base.join("task.json"), 32_768)?)?;
-    let integrity = m.as_object_mut()?.remove("integrity")?;
-    if integrity
-        != json!({"algorithm":"sha256","canonicalization":"ordivon-canonical-json-v1","payloadDigest":canonical(m.clone())?})
-    {
-        return None;
-    }
-    let oracle = file(&base.join(f.reference()), 32_768)?;
-    // Binding the exact compiled and checkout sources is an integrity check, not publisher authentication.
-    let sources: [(&str, &[u8], &Value); 2] = [
-        ("src/evals.rs", include_bytes!("evals.rs"), &m["oracle"]),
-        (
-            "src/strict_json.rs",
-            include_bytes!("strict_json.rs"),
-            &m["oracle"]["sharedSource"],
-        ),
-    ];
-    for (path, compiled, declaration) in sources {
-        let code = file(&root.join(path), 131_072)?;
-        if declaration["path"] != path || code != compiled || declaration["digest"] != digest(&code)
+
+struct Fixture {
+    inputs: BTreeMap<String, Vec<u8>>,
+    oracle: Vec<u8>,
+}
+
+impl Fixture {
+    // Source and fixture identity are integrity checks, not publisher authentication.
+    fn load(root: &Path, task: &Task) -> Option<Self> {
+        let base = root.join("evals").join(task.dir);
+        let mut m = strict_json::from_slice(&file(&base.join("task.json"), 32_768)?).ok()?;
+        let integrity = m.as_object_mut()?.remove("integrity")?;
+        if integrity
+            != json!({"algorithm":"sha256","canonicalization":"ordivon-canonical-json-v1","payloadDigest":canonical(m.clone())?})
+            || m["taskId"] != task.dir.to_ascii_uppercase()
         {
             return None;
         }
-    }
-    if m["oracle"]["expectedDigest"] != digest(&oracle)
-        || m["taskId"] != f.dir().to_ascii_uppercase()
-    {
-        return None;
-    }
-    let mut names: BTreeSet<_> = f.inputs().iter().map(|s| s.to_string()).collect();
-    if f == Family::Closure {
-        names.insert(f.output().into());
-    }
-    if entries(&fixture)? != names {
-        return None;
-    }
-    let input: BTreeMap<_, _> = names
-        .into_iter()
-        .map(|name| Some((name.clone(), file(&fixture.join(name), f.limit())?)))
-        .collect::<Option<_>>()?;
-    if m["initialState"]["environmentDigest"]
-        != canonical(Value::Array(
-            input
-                .iter()
-                .map(|(name, b)| json!({"path":name,"digest":digest(b)}))
-                .collect(),
-        ))?
-    {
-        return None;
-    }
-    Some((input, oracle))
-}
-fn candidate(dir: &Path, f: Family, inputs: &BTreeMap<String, Vec<u8>>) -> Option<Vec<u8>> {
-    let names = f
-        .inputs()
-        .iter()
-        .copied()
-        .chain([f.output()])
-        .map(str::to_owned)
-        .collect();
-    if entries(dir)? != names {
-        return None;
-    }
-    for &k in f.inputs() {
-        if file(&dir.join(k), f.limit())? != *inputs.get(k)? {
+        let oracle = &m["oracle"];
+        let sources: [(&str, &[u8], &Value); 2] = [
+            ("src/evals.rs", include_bytes!("evals.rs"), oracle),
+            (
+                "src/strict_json.rs",
+                include_bytes!("strict_json.rs"),
+                &oracle["sharedSource"],
+            ),
+        ];
+        for (path, compiled, declaration) in sources {
+            if declaration["path"] != path
+                || file(&root.join(path), 131_072)? != compiled
+                || declaration["digest"] != digest(compiled)
+            {
+                return None;
+            }
+        }
+        let raw = file(&base.join(task.oracle), 32_768)?;
+        if oracle["expectedDigest"] != digest(&raw) {
             return None;
         }
+        let dir = base.join("fixture");
+        let mut names: BTreeSet<_> = task.inputs.iter().map(|s| s.to_string()).collect();
+        if task.baseline_answer {
+            names.insert(task.answer.to_owned());
+        }
+        if entries(&dir)? != names {
+            return None;
+        }
+        let inputs: BTreeMap<_, _> = names
+            .into_iter()
+            .map(|name| Some((name.clone(), file(&dir.join(name), task.limit)?)))
+            .collect::<Option<_>>()?;
+        let environment = inputs
+            .iter()
+            .map(|(name, b)| json!({"path":name,"digest":digest(b)}))
+            .collect();
+        if m["initialState"]["environmentDigest"] != canonical(Value::Array(environment))? {
+            return None;
+        }
+        Some(Self {
+            inputs,
+            oracle: raw,
+        })
     }
-    file(&dir.join(f.output()), f.limit())
+
+    fn candidate(&self, dir: &Path, task: &Task) -> Option<Vec<u8>> {
+        let names = task
+            .inputs
+            .iter()
+            .copied()
+            .chain([task.answer])
+            .map(str::to_owned)
+            .collect();
+        if entries(dir)? != names {
+            return None;
+        }
+        for &name in task.inputs {
+            if file(&dir.join(name), task.limit)? != *self.inputs.get(name)? {
+                return None;
+            }
+        }
+        file(&dir.join(task.answer), task.limit)
+    }
 }
-fn case_ids(cases: &[u8], reference: &Map<String, Value>, total: usize) -> Option<()> {
-    let doc = json_value(cases)?;
-    let a = doc.as_array()?;
-    let distinct = a
-        .iter()
-        .map(|r| r.get("id")?.as_str().filter(|s| !s.is_empty()))
-        .collect::<Option<BTreeSet<_>>>()?;
-    (a.len() == total
-        && distinct.len() == total
-        && distinct == reference.keys().map(String::as_str).collect())
-    .then_some(())
-}
+
 fn evidence(v: &Value) -> bool {
     matches!(
         v.as_str(),
@@ -272,10 +279,8 @@ fn ordered_plan(observed: &Value, expected: &Value) -> Option<bool> {
         || !known
             .iter()
             .all(|a| pos.get(a.action.as_str()).is_some_and(|i| &rows[*i] == a))
+        || rows.last()?.action != "report"
     {
-        return Some(false);
-    }
-    if rows.last()?.action != "report" {
         return Some(false);
     }
     for op in ["request_native_inbox", "request_stop"] {
@@ -306,6 +311,19 @@ fn ordered_plan(observed: &Value, expected: &Value) -> Option<bool> {
         }
     }
     Some(true)
+}
+
+fn case_ids(cases: &[u8], reference: &Map<String, Value>, total: usize) -> Option<()> {
+    let doc = json_value(cases)?;
+    let a = doc.as_array()?;
+    let distinct = a
+        .iter()
+        .map(|r| r.get("id")?.as_str().filter(|s| !s.is_empty()))
+        .collect::<Option<BTreeSet<_>>>()?;
+    (a.len() == total
+        && distinct.len() == total
+        && distinct == reference.keys().map(String::as_str).collect())
+    .then_some(())
 }
 const QUANTITIES: [&str; 8] = [
     "netHostGainMiB",
@@ -637,29 +655,30 @@ fn closure(
         .collect();
     Some(Report::scored(4, wrong))
 }
-/// Grade a candidate directory using the separate, trusted repository checkout.
-/// Never execute candidate commands or access external providers.
-pub fn evaluate(repository: &Path, f: Family, dir: &Path) -> Report {
+/// Grade a candidate directory without executing it. A broken baseline is never a candidate failure.
+pub fn evaluate(repository: &Path, family: Family, dir: &Path) -> Report {
+    let task = family.task();
+    let total = task.total;
     let unknown = || Report::Unknown {
         reason: "unqualified-fixture",
     };
-    let Some((inputs, oracle)) = qualification(repository, f) else {
+    let Some(fixture) = Fixture::load(repository, &task) else {
         return unknown();
     };
-    let observed = candidate(dir, f, &inputs);
-    if f == Family::Closure {
-        return closure(&inputs, &oracle, observed.as_deref()).unwrap_or_else(unknown);
+    let observed = fixture.candidate(dir, &task);
+    if family == Family::Closure {
+        return closure(&fixture.inputs, &fixture.oracle, observed.as_deref())
+            .unwrap_or_else(unknown);
     }
-    let Some(Value::Object(expected)) = json_value(&oracle) else {
+    let Some(Value::Object(expected)) = json_value(&fixture.oracle) else {
         return unknown();
     };
-    let total = f.total();
-    if case_ids(&inputs["cases.json"], &expected, total).is_none()
-        || !expected.values().all(|v| match f {
+    if case_ids(&fixture.inputs["cases.json"], &expected, total).is_none()
+        || !expected.values().all(|v| match family {
             Family::Evidence => evidence(v),
             Family::Handoff => ordered_plan(v, v) == Some(true),
             Family::Disk => disk_row(v),
-            _ => false,
+            Family::Closure => false,
         })
     {
         return unknown();
@@ -669,7 +688,7 @@ pub fn evaluate(repository: &Path, f: Family, dir: &Path) -> Report {
     };
     if actual.len() != expected.len()
         || expected.keys().any(|id| !actual.contains_key(id))
-        || (f == Family::Evidence && !actual.values().all(evidence))
+        || (family == Family::Evidence && !actual.values().all(evidence))
     {
         return Report::invalid(total);
     }
@@ -677,11 +696,11 @@ pub fn evaluate(repository: &Path, f: Family, dir: &Path) -> Report {
         .iter()
         .filter(|(id, row)| {
             let got = &actual[id.as_str()];
-            match f {
+            match family {
                 Family::Evidence => got != *row,
                 Family::Handoff => ordered_plan(got, row) != Some(true),
                 Family::Disk => !disk_row(got) || got != *row,
-                _ => unreachable!(),
+                Family::Closure => unreachable!(),
             }
         })
         .map(|(id, _)| id.clone())

@@ -1,3 +1,3 @@
-# Agent entry point
+# Agent development
 
-Run `mise run --skip-tools --raw verify` (native Cargo + nextest) and `mise run --skip-tools --raw verify:mcp` for the optional Rust SDK protocol. Run `mise run --skip-tools --raw verify:formal` on Linux for the native Kani proofs. Run `mise run --skip-tools --raw verify:pi <absolute-pi-executable>` and `mise run --skip-tools --raw verify:codex <absolute-codex-executable>` for isolated vendor interoperability. Keep model output separate from independent evidence and distinguish source qualification from a deployed consumer. Never commit credentials, private receipts or data. Prefer existing native tools and vendor plugins, adapt by MCP only where necessary, and avoid a duplicate runtime.
+Use the native tools and smallest adequate implementation. Test the actual consumer path with independent evidence and negative controls. Distinguish accepted, executed and independently verified results. Keep private data and credentials out of the repository.

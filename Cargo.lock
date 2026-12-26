@@ -891,15 +891,11 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 name = "ordivon"
 version = "0.1.0"
 dependencies = [
- "bigdecimal",
  "clap",
- "csv",
  "hex",
- "jiff",
  "jsonschema",
  "pep508_rs",
  "regex",
- "regex-syntax",
  "rmcp",
  "schemars",
  "serde",
@@ -909,6 +905,31 @@ dependencies = [
  "tokio",
  "ureq",
  "url",
+]
+
+[[package]]
+name = "ordivon-finance"
+version = "0.1.0"
+dependencies = [
+ "bigdecimal",
+ "csv",
+ "hex",
+ "jiff",
+ "regex",
+ "regex-syntax",
+ "sha2",
+]
+
+[[package]]
+name = "ordivon-research"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

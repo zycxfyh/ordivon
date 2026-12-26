@@ -1,5 +1,5 @@
 use bigdecimal::BigDecimal;
-use ordivon::finance::{AdmittedCloseSeries, Date, admit_adjusted_close_csv};
+use ordivon_finance::{AdmittedCloseSeries, Date, admit_adjusted_close_csv};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::str::FromStr;

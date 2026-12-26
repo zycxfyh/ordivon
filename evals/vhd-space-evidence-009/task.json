@@ -37,7 +37,7 @@
   "integrity": {
     "algorithm": "sha256",
     "canonicalization": "ordivon-canonical-json-v1",
-    "payloadDigest": "sha256:4a6d6dd03a6bd3a645b8835c508a341dad7e454fd50d13b4c79ce9566c207478"
+    "payloadDigest": "sha256:7af3144f24e6d3bb2bfdf44370822ae9363ad412d67276e09ae636d0a83abdc6"
   },
   "kind": "ordivon.evaluation-task",
   "knownLimitations": [
@@ -53,7 +53,7 @@
   ],
   "objective": "Calculate signed observed disk-space changes, independently verified guest lower bounds and same-volume temporary budget, preserve unknown and read-only eligibility, and write only result.json for all synthetic cases.",
   "oracle": {
-    "digest": "sha256:bd3f535efecd35a55085f1e8815b8c49fd5f6ae82182c7cc686aa36011fc6344",
+    "digest": "sha256:d67082e5f0d7e4415ccaed61e26b97ea6067767376c341f9bc471d6d682f3085",
     "expectedDigest": "sha256:9deaf4a09110180fad20e176aff7e2d3dbadbcd82e63d16943f3e6457ea16126",
     "kind": "independent-native-rust",
     "path": "src/evals.rs",
@@ -62,12 +62,12 @@
       "path": "src/strict_json.rs"
     }
   },
-  "previousTaskPayloadDigest": "sha256:9374b63ac2a1e10287c01e6ce86e1072331c644da65b6043cd50a2320b61579a",
+  "previousTaskPayloadDigest": "sha256:4a6d6dd03a6bd3a645b8835c508a341dad7e454fd50d13b4c79ce9566c207478",
   "reproducibility": {
     "cleanRebuildTrials": 3,
     "requiredAgreement": 3
   },
   "schemaVersion": 1,
   "taskId": "VHD-SPACE-EVIDENCE-009",
-  "taskVersion": 3
+  "taskVersion": 4
 }

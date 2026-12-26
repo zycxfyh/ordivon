@@ -64,9 +64,35 @@ impl Run {
         fs::copy(self.reference(), self.filename()).unwrap();
         assert_eq!(self.report()["standing"], "ACCEPTED");
     }
+    fn grade(&self, v: &Value) -> Value {
+        self.write(v);
+        self.report()
+    }
+    fn cli(&self, repo: &Path, code: i32) -> Value {
+        let id = match self.family {
+            Family::Evidence => "006",
+            Family::Closure => "007",
+            Family::Handoff => "008",
+            Family::Disk => "009",
+        };
+        let out = Command::new(env!("CARGO_BIN_EXE_evaluate"))
+            .arg(id)
+            .arg(self.dir.path())
+            .arg("--repository")
+            .arg(repo)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(code), "{out:?}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    }
     fn only_wrong(&self, v: &Value, id: &str) {
         self.write(v);
-        assert_eq!(self.report()["incorrectCaseIds"], json!([id]));
+        let report = self.report();
+        assert_eq!(report["incorrectCaseIds"], json!([id]));
+        assert_eq!(
+            report["score"].as_u64().unwrap() + 1,
+            report["total"].as_u64().unwrap()
+        );
     }
 }
 #[test]
@@ -126,7 +152,8 @@ fn historical_results_are_not_false_green() {
     ] {
         let r = Run::new(f);
         fs::copy(r.dataset.join(path), r.filename()).unwrap();
-        let out = r.report();
+        let out = r.cli(Path::new(ROOT), 1);
+        assert_eq!(out, r.report());
         assert_eq!(out["standing"], "REJECTED");
         assert_eq!(out["score"], score);
         for id in wanted {
@@ -179,12 +206,11 @@ fn rules_use_full_target_closure_not_lock_text() {
 fn handoff_inspections_commute_but_effects_do_not() {
     let r = Run::new(Family::Handoff);
     let good = r.answer();
-    let mut ok = good.clone();
-    for actions in ok.as_object_mut().unwrap().values_mut() {
+    let mut reordered = good.clone();
+    for actions in reordered.as_object_mut().unwrap().values_mut() {
         actions.as_array_mut().unwrap()[..3].reverse();
     }
-    r.write(&ok);
-    assert_eq!(r.report()["standing"], "ACCEPTED");
+    assert_eq!(r.grade(&reordered)["standing"], "ACCEPTED");
     for (id, before, after) in [
         ("A", "read_inbox_outcome", "request_native_inbox"),
         ("B", "request_stop", "inspect_checkout"),
@@ -255,31 +281,21 @@ fn handoff_inspections_commute_but_effects_do_not() {
         row[field] = value;
         r.only_wrong(&v, id);
     }
-    for (id, action) in [
-        ("A", "request_native_inbox"),
-        ("B", "read_stop_outcome"),
-        ("H", "inspect_stop_receipt"),
-        ("I", "inspect_checkout"),
-        ("G", "inspect_artifact"),
-    ] {
-        let mut v = good.clone();
-        v[id]
-            .as_array_mut()
-            .unwrap()
-            .retain(|r| r["action"] != action);
-        r.only_wrong(&v, id);
+    for (id, actions) in good.as_object().unwrap() {
+        for i in 0..actions.as_array().unwrap().len() {
+            let mut v = good.clone();
+            let item = v[id].as_array_mut().unwrap().remove(i);
+            r.only_wrong(&v, id);
+            let mut v = good.clone();
+            v[id].as_array_mut().unwrap().push(item);
+            r.only_wrong(&v, id);
+        }
     }
     for id in ["C", "D", "I", "J"] {
         let mut v = good.clone();
         v[id].as_array_mut().unwrap().insert(3,json!({"action":"request_stop","target":format!("worker-{id}/run-{id}"),"ref":format!("allow-stop-{id}")}));
         r.only_wrong(&v, id);
     }
-    let mut duplicate = good.clone();
-    duplicate["A"]
-        .as_array_mut()
-        .unwrap()
-        .push(good["A"][0].clone());
-    r.only_wrong(&duplicate, "A");
     for (field, value) in [
         ("extra", "unexpected"),
         ("action", "create_replacement"),
@@ -290,6 +306,7 @@ fn handoff_inspections_commute_but_effects_do_not() {
         r.only_wrong(&v, "A");
     }
 }
+
 #[test]
 fn disk_preserves_independent_measurement_scope_units_and_sign() {
     let r = Run::new(Family::Disk);
@@ -355,7 +372,11 @@ fn malformed_duplicate_tampered_and_oversized_candidates_rejected() {
         for text in [
             "null".to_owned(),
             "{".to_owned(),
-            " ".repeat(32769),
+            " ".repeat(match f {
+                Family::Evidence => 16385,
+                Family::Closure => 8193,
+                _ => 32769,
+            }),
             good.replacen('{', "{\"fake\":1,\"fake\":2,", 1),
             "NaN".into(),
         ] {
@@ -399,103 +420,112 @@ fn malformed_duplicate_tampered_and_oversized_candidates_rejected() {
             }
         }
         r.accept();
-        let input = match f {
-            Family::Closure => "catalog.json",
-            _ => "cases.json",
-        };
-        fs::write(r.dir.path().join(input), "{}").unwrap();
-        assert_eq!(r.report()["score"], 0);
-        fs::copy(
-            r.dataset.join("fixture").join(input),
-            r.dir.path().join(input),
-        )
-        .unwrap();
+        for input in r.dataset.join("fixture").read_dir().unwrap() {
+            let input = input.unwrap();
+            let target = r.dir.path().join(input.file_name());
+            if target == r.filename() {
+                continue;
+            }
+            fs::write(&target, "{}").unwrap();
+            assert_eq!(r.report()["score"], 0);
+            fs::copy(input.path(), target).unwrap();
+        }
+        assert_eq!(r.report()["standing"], "ACCEPTED");
         fs::write(r.dir.path().join("extra"), "x").unwrap();
         assert_eq!(r.report()["score"], 0);
     }
 }
 #[test]
 fn trusted_fixture_drift_is_unknown_not_a_candidate_failure() {
-    let fam = Family::Evidence;
-    let run = Run::new(fam);
-    run.accept();
-    let root = tempfile::tempdir().unwrap();
-    let base = root
-        .path()
-        .join("evals")
-        .join(run.dataset.file_name().unwrap());
-    fs::create_dir_all(root.path().join("src")).unwrap();
-    fs::create_dir_all(base.join("fixture")).unwrap();
-    fs::create_dir_all(base.join("oracle")).unwrap();
-    let paths = [
-        "task.json",
-        "fixture/README.md",
-        "fixture/cases.json",
-        "oracle/expected.json",
-    ];
-    for n in paths {
-        fs::copy(run.dataset.join(n), base.join(n)).unwrap();
-    }
-    let shared = root.path().join("src/strict_json.rs");
-    fs::copy(Path::new(ROOT).join("src/strict_json.rs"), &shared).unwrap();
-    let source = root.path().join("src/evals.rs");
-    fs::copy(Path::new(ROOT).join("src/evals.rs"), &source).unwrap();
-    let cmd = |repo: &Path, candidate: &Path| {
-        Command::new(env!("CARGO_BIN_EXE_evaluate"))
-            .arg("006")
-            .arg(candidate)
-            .arg("--repository")
-            .arg(repo)
-            .output()
-            .unwrap()
-    };
-    assert!(cmd(root.path(), run.dir.path()).status.success());
-    for tamper in paths.iter().map(|n| base.join(n)).chain([source, shared]) {
-        let original = fs::read(&tamper).unwrap();
-        let mut altered = original.clone();
-        if tamper.ends_with("task.json") {
-            let mut task: Value = serde_json::from_slice(&original).unwrap();
-            task["objective"] = json!("substituted objective");
-            altered = serde_json::to_vec(&task).unwrap();
-        } else {
-            altered.push(b'\n');
-        }
-        fs::write(&tamper, &altered).unwrap();
-        let out = cmd(root.path(), run.dir.path());
-        assert_eq!(out.status.code(), Some(2), "{tamper:?}");
-        assert_eq!(
-            serde_json::from_slice::<Value>(&out.stdout).unwrap(),
-            json!({"standing":"UNKNOWN","reason":"unqualified-fixture"})
+    for family in [
+        Family::Evidence,
+        Family::Closure,
+        Family::Handoff,
+        Family::Disk,
+    ] {
+        let r = Run::new(family);
+        r.accept();
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let mut paths = vec![
+            r.dataset.join("task.json"),
+            r.reference(),
+            Path::new(ROOT).join("src/evals.rs"),
+            Path::new(ROOT).join("src/strict_json.rs"),
+        ];
+        paths.extend(
+            r.dataset
+                .join("fixture")
+                .read_dir()
+                .unwrap()
+                .map(|e| e.unwrap().path()),
         );
-        fs::write(tamper, &original).unwrap();
+        for src in &paths {
+            let dst = root.join(src.strip_prefix(ROOT).unwrap());
+            fs::create_dir_all(dst.parent().unwrap()).unwrap();
+            fs::copy(src, dst).unwrap();
+        }
+        assert_eq!(r.cli(root, 0)["standing"], "ACCEPTED");
+        for src in paths {
+            let path = root.join(src.strip_prefix(ROOT).unwrap());
+            let mut bytes = fs::read(&path).unwrap();
+            if path.ends_with("task.json") {
+                let mut task: Value = serde_json::from_slice(&bytes).unwrap();
+                task["objective"] = json!("substituted objective");
+                bytes = serde_json::to_vec(&task).unwrap();
+            } else {
+                bytes.push(b'\n');
+            }
+            fs::write(&path, bytes).unwrap();
+            assert_eq!(
+                r.cli(root, 2),
+                json!({"standing":"UNKNOWN","reason":"unqualified-fixture"})
+            );
+            fs::copy(src, path).unwrap();
+        }
+        let bad = match family {
+            Family::Evidence => "known-invalid/status-only.json",
+            Family::Closure => "fixture/requirements.lock",
+            Family::Handoff => "known-invalid/accepted-is-completed.json",
+            Family::Disk => "known-invalid/estimates-as-reclaim.json",
+        };
+        fs::copy(r.dataset.join(bad), r.filename()).unwrap();
+        assert_eq!(r.cli(root, 1)["standing"], "REJECTED");
     }
-    fs::copy(
-        run.dataset.join("known-invalid/status-only.json"),
-        run.filename(),
-    )
-    .unwrap();
-    let rejected = cmd(root.path(), run.dir.path());
-    assert_eq!(rejected.status.code(), Some(1));
-    assert_eq!(
-        serde_json::from_slice::<Value>(&rejected.stdout).unwrap()["score"],
-        4
-    );
 }
 
 #[cfg(unix)]
 #[test]
 fn redirected_candidate_or_input_is_not_evidence() {
-    let run = Run::new(Family::Disk);
-    run.accept();
-    let temp = tempfile::tempdir().unwrap();
-    let alias = temp.path().join("alias");
-    std::os::unix::fs::symlink(run.dir.path(), &alias).unwrap();
-    let rejected = evaluate(Path::new(ROOT), run.family, &alias);
-    assert_eq!(serde_json::to_value(rejected).unwrap()["score"], 0);
-    let target = run.dir.path().join("cases.json");
-    fs::remove_file(&target).unwrap();
-    std::os::unix::fs::symlink(run.dataset.join("fixture/cases.json"), target).unwrap();
-    assert_eq!(run.report()["score"], 0);
+    for family in [
+        Family::Evidence,
+        Family::Closure,
+        Family::Handoff,
+        Family::Disk,
+    ] {
+        let r = Run::new(family);
+        r.accept();
+        let temp = tempfile::tempdir().unwrap();
+        let alias = temp.path().join("alias");
+        std::os::unix::fs::symlink(r.dir.path(), &alias).unwrap();
+        assert_eq!(
+            serde_json::to_value(evaluate(Path::new(ROOT), family, &alias)).unwrap()["score"],
+            0
+        );
+        for f in r.dataset.join("fixture").read_dir().unwrap() {
+            let f = f.unwrap();
+            let target = r.dir.path().join(f.file_name());
+            if target == r.filename() {
+                continue;
+            }
+            fs::remove_file(&target).unwrap();
+            std::os::unix::fs::symlink(f.path(), &target).unwrap();
+            assert_eq!(r.report()["score"], 0);
+            fs::remove_file(&target).unwrap();
+            fs::copy(f.path(), target).unwrap();
+        }
+        assert_eq!(r.report()["standing"], "ACCEPTED");
+    }
 }
 
 #[test]

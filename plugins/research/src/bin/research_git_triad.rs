@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use ordivon::research::{Standing, verify};
+use ordivon_research::{Standing, verify};
 use serde_json::json;
 use std::{env, io, process::ExitCode};
 
