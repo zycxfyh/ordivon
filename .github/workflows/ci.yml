@@ -11,7 +11,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
       - name: Start shared setup clock
         shell: bash
         run: echo "PREP_START=$(date +%s)" >> "$GITHUB_ENV"
@@ -103,17 +103,13 @@ jobs:
           a=$(( $(date +%s%N) - a ))
           printf 'A_ns=%s\nB_ns=%s\n' "$a" "$b" | tee -a "$receipt/timing"
           for arm in A B; do
-            sed -nE 's/^[[:space:]]*PASS[[:space:]]+\[[^]]+\][[:space:]]+(.+)$/\1/p' "$receipt"/"$arm"*.log | tr -d '\r' | sort > "$receipt/$arm.names"
+            sed -nE 's/^[[:space:]]*PASS[[:space:]]+\[[^]]+\][[:space:]]+\([[:space:]]*[0-9]+\/[[:space:]]*[0-9]+\)[[:space:]]+(.+)$/\1/p' "$receipt"/"$arm"*.log | tr -d '\r' | sort > "$receipt/$arm.names"
             test "$(wc -l < "$receipt/$arm.names")" -eq 122
             test "$(sort -u "$receipt/$arm.names" | wc -l)" -eq 122
           done
           cmp "$receipt/A.names" "$receipt/B.names"
           for logfile in "$receipt"/A1.log "$receipt"/A2.log "$receipt"/A3.log "$receipt"/A4.log "$receipt"/B.log; do
-            if [[ "$logfile" == */A2.log ]]; then
-              grep -E 'Summary.*1 skipped' "$logfile"
-            else
-              grep -E 'Summary.*0 skipped' "$logfile"
-            fi
+            grep -E 'Summary.*0 skipped' "$logfile"
           done
           negative() {
             local arm="$1" name="$2" var="$3" features="$4"
@@ -139,7 +135,7 @@ jobs:
           CARGO_TARGET_DIR="$(cygpath -w "$tmp/target-B")"
           export CARGO_TARGET_DIR
           seal B mcp-test,pi-interop,codex-interop
-          negative B pi_mcp_discovery ORDIVON_PI_VENDOR_CLI mcp-test,pi-interop
+          negative B pi_mcp_discovery ORDIVON_PI_VENDOR_CLI mcp-test,pi-interop,codex-interop
           negative B codex_mcp_discovery ORDIVON_CODEX_VENDOR_CLI mcp-test,pi-interop,codex-interop
           git diff --quiet HEAD --
           test "$RUNNER_ARCH" = X64
