@@ -1,0 +1,15 @@
+[package]
+name = "ordivon-finance"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+bigdecimal.workspace = true
+csv.workspace = true
+hex.workspace = true
+jiff.workspace = true
+regex.workspace = true
+regex-syntax.workspace = true
+sha2.workspace = true

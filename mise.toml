@@ -1,6 +1,6 @@
 [tasks.verify]
-description = "Verify evidence, handoff and adapter contracts; include ignored tests and reject empty runs"
-run = "cargo nextest run --locked --no-tests fail --run-ignored all"
+description = "Verify the thin core and explicitly selected workspace plugin contracts; includes ignored tests and rejects empty runs"
+run = "cargo nextest run --workspace --locked --no-tests fail --run-ignored all"
 
 [tasks."verify:mcp"]
 description = "Strict synthetic MCP protocol qualification through the official Rust SDK"
