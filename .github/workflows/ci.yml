@@ -1,103 +1,367 @@
+# One-shot experiment branch only: never merge into main.
 name: Verify
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
-    inputs:
-      export_windows_mcp:
-        description: Retain the verified Windows Network MCP executable for isolated vendor qualification
-        type: boolean
-        required: false
-        default: false
-  schedule:
-    - cron: '23 4 * * *'
-  merge_group:
-    types: [checks_requested]
 permissions:
   contents: read
 jobs:
-  dependencies:
+  registry-cache-transfer:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
+    env:
+      LC_ALL: C
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: c93aedd328e7c6f157fea75c8d8cf3d3ea8238ce
+          path: baseline
           persist-credentials: false
-      - name: Reject newly vulnerable dependencies in every scope
-        if: github.event_name == 'pull_request'
-        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
-        with:
-          fail-on-severity: low
-          fail-on-scopes: runtime, development, unknown
-      - run: rustup update stable --no-self-update
-      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
-        with:
-          tool: cargo-deny
-      - name: Audit the full locked graph against RustSec
-        run: cargo +stable deny --workspace --locked --all-features check advisories -D warnings
-  core:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: 366072a621341035ea6064da6b47118434f73a38
+          path: candidate
           persist-credentials: false
-      - run: rustup update stable --no-self-update
-      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
-        with:
-          tool: nextest
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Common native compiler
+        run: rustup update stable --no-self-update
+      - name: Set isolated paths
+        shell: bash
+        run: |
+          {
+            printf 'CACHE_HOME=%s/registry-cache-experiment\n' "$RUNNER_TEMP"
+            printf 'FRESH_HOME=%s/registry-cache-fresh\n' "$RUNNER_TEMP"
+            printf 'NEGATIVE_HOME=%s/registry-cache-negative\n' "$RUNNER_TEMP"
+            printf 'RECEIPT=%s/registry-cache-receipt\n' "$RUNNER_TEMP"
+            printf 'PREFIX=registry-only-exp-v1-%s-%s-%s-%s-\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$RUNNER_OS" "$RUNNER_ARCH"
+          } >> "$GITHUB_ENV"
+      - name: Freeze lock and environment evidence; require empty-home negative
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C baseline rev-parse HEAD)" = c93aedd328e7c6f157fea75c8d8cf3d3ea8238ce
+          test "$(git -C candidate rev-parse HEAD)" = 366072a621341035ea6064da6b47118434f73a38
+          test "$(sha256sum baseline/Cargo.lock|cut -d' ' -f1)" != "$(sha256sum candidate/Cargo.lock|cut -d' ' -f1)"
+          mkdir "$CACHE_HOME" "$FRESH_HOME" "$NEGATIVE_HOME" "$RECEIPT"
+          # Compare every registry package name, version, source, checksum from the locked files.
+          for repo in baseline candidate; do
+            awk '
+              function emit(){if(source!=""){print name "\t" version "\t" source "\t" checksum}}
+              /^\[\[package\]\]$/ {emit(); name=version=source=checksum=""; next}
+              /^name = / {name=$3}
+              /^version = / {version=$3}
+              /^source = / {source=$3}
+              /^checksum = / {checksum=$3}
+              END {emit()}
+            ' "$repo/Cargo.lock" | sort > "$RECEIPT/$repo-registry-lock.tsv"
+            test -s "$RECEIPT/$repo-registry-lock.tsv"
+            awk -F '\t' '$3 !~ /^"registry[+]/ || $4 !~ /^"[0-9a-f]+"$/ || length($4)!=66 {exit 1}' "$RECEIPT/$repo-registry-lock.tsv"
+          done
+          cmp "$RECEIPT/baseline-registry-lock.tsv" "$RECEIPT/candidate-registry-lock.tsv"
+
+          {
+            rustc +stable -Vv
+            cargo +stable -Vv
+            printf 'image=%s version=%s\n' "${ImageOS:-unknown}" "${ImageVersion:-unknown}"
+            uname -a; nproc; free -m
+            sha256sum baseline/Cargo.lock candidate/Cargo.lock
+            printf 'scope=%s\n' "$PREFIX"
+          } > "$RECEIPT/environment.txt"
+          printf 'phase\twall_s\tuser_s\tsystem_s\tmax_rss_kib\texit\n' > "$RECEIPT/timings.tsv"
+          # Negative must fail with a truly empty independent Cargo home (no network).
+          rc=0
+          (cd candidate; CARGO_HOME="$NEGATIVE_HOME" cargo +stable fetch --locked --offline) > "$RECEIPT/empty-offline.stdout" 2> "$RECEIPT/empty-offline.stderr" || rc=$?
+          test "$rc" -ne 0
+          grep -Ei 'no matching package|failed to download|offline mode|not found' "$RECEIPT/empty-offline.stderr"
+          printf 'empty_offline_exit=%s\n' "$rc" >> "$RECEIPT/evidence.txt"
+          test ! -e "$CACHE_HOME/registry"
+          test ! -e "$FRESH_HOME/registry"
+      - name: Start measured cold lookup
+        shell: bash
+        run: date +%s%N > "$RECEIPT/miss-before-ns"
+      - name: Cold exact cache miss control (unique experiment prefix)
+        id: miss
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            target
-          key: cargo-core-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
-          restore-keys: cargo-core-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}-
-      - name: Verify contracts
+            ${{ env.CACHE_HOME }}/registry/index
+            ${{ env.CACHE_HOME }}/registry/cache
+          key: ${{ env.PREFIX }}${{ hashFiles('baseline/Cargo.lock') }}
+      - name: Require no matched key and still empty cache
+        shell: bash
         env:
-          CARGO_PROFILE_TEST_DEBUG: '0'
-        run: cargo +stable nextest run --workspace --locked --no-tests fail --run-ignored all
-  mcp_linux:
-    uses: ./.github/workflows/mcp.yml
-    with:
-      runner: ubuntu-latest
-  mcp_windows:
-    uses: ./.github/workflows/mcp.yml
-    with:
-      runner: windows-latest
-      export_windows_mcp: ${{ github.event_name == 'workflow_dispatch' && inputs.export_windows_mcp }}
-  formal:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: mkdir -p target
-      - name: Model-check the production network-state kernel
-        uses: model-checking/kani-github-action@f838096619a707b0f6b2118cf435eaccfa33e51f # v1.1
-        with:
-          kani-version: latest
-          command: kani
-          args: proofs/network_state.rs --output-format terse -Z export-json --export-json target/kani-receipt.json --exact --harness target_partition --harness aggregate_empty --harness aggregate_induction
-      - name: Require all named reachability witnesses
-        run: jq -e -f proofs/network_witnesses.jq target/kani-receipt.json
-  verify:
-    if: ${{ always() }}
-    needs: [dependencies, core, mcp_linux, mcp_windows, formal]
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    steps:
-      - name: Require all five independent successes
-        env:
-          DEPENDENCIES: ${{ needs.dependencies.result }}
-          CORE: ${{ needs.core.result }}
-          MCP_LINUX: ${{ needs.mcp_linux.result }}
-          MCP_WINDOWS: ${{ needs.mcp_windows.result }}
-          FORMAL: ${{ needs.formal.result }}
+          MATCHED_KEY: ${{ steps.miss.outputs.cache-matched-key }}
+          CACHE_HIT: ${{ steps.miss.outputs.cache-hit }}
         run: |
-          for result in "$DEPENDENCIES" "$CORE" "$MCP_LINUX" "$MCP_WINDOWS" "$FORMAL"; do
-            test "$result" = success || exit 1
+          set -euo pipefail
+          date +%s%N > "$RECEIPT/miss-after-ns"
+          test -z "$MATCHED_KEY"
+          test "$CACHE_HIT" != true
+          test -z "$(ls -A "$CACHE_HOME")"
+          printf 'cold_miss_control_passed\n' >> "$RECEIPT/evidence.txt"
+      - name: Segment 1 - real old-lock fetch into empty registry
+        shell: bash
+        run: |
+          set -euo pipefail
+          (
+            cd baseline
+            export CARGO_HOME="$CACHE_HOME"
+            /usr/bin/time -a -o "$RECEIPT/timings.tsv" -f 'old_network_fetch\t%e\t%U\t%S\t%M\t%x' cargo +stable fetch --locked
+          )
+          test -d "$CACHE_HOME/registry/cache"
+          test -d "$CACHE_HOME/registry/index"
+          (cd "$CACHE_HOME/registry/cache"; find . -type f -name '*.crate' -print0 | sort -z | xargs -0 sha256sum) > "$RECEIPT/seed-crates.sha256"
+          test -s "$RECEIPT/seed-crates.sha256"
+          du -sb "$CACHE_HOME/registry/index" "$CACHE_HOME/registry/cache" > "$RECEIPT/seed-local-bytes.txt"
+          date +%s%N > "$RECEIPT/save-before-ns"
+      - name: Save only public registry archive and index
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.CACHE_HOME }}/registry/index
+            ${{ env.CACHE_HOME }}/registry/cache
+          key: ${{ env.PREFIX }}${{ hashFiles('baseline/Cargo.lock') }}
+      - name: Remove local seed from the restoration path
+        shell: bash
+        run: |
+          set -euo pipefail
+          date +%s%N > "$RECEIPT/save-after-ns"
+          # Preserve seed in runner temp, no rm and no fallback local source.
+          test ! -e "$CACHE_HOME-seeded"
+          mv "$CACHE_HOME" "$CACHE_HOME-seeded"
+          mkdir "$CACHE_HOME"
+          test -z "$(ls -A "$CACHE_HOME")"
+      - name: Begin restore timing trial 1
+        shell: bash
+        run: date +%s%N > "$RECEIPT/restore-before-ns1"
+      - name: Segment 2 - restore old registry by exact experiment prefix under new lock key
+        id: restored1
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.CACHE_HOME }}/registry/index
+            ${{ env.CACHE_HOME }}/registry/cache
+          key: ${{ env.PREFIX }}${{ hashFiles('candidate/Cargo.lock') }}
+          restore-keys: |
+            ${{ env.PREFIX }}
+          fail-on-cache-miss: true
+      - name: Require exact old matched key and qualify new-lock offline fetch
+        shell: bash
+        env:
+          CACHE_HIT: ${{ steps.restored1.outputs.cache-hit }}
+          MATCHED_KEY: ${{ steps.restored1.outputs.cache-matched-key }}
+          PRIMARY_KEY: ${{ steps.restored1.outputs.cache-primary-key }}
+          OLD_LOCK_HASH: ${{ hashFiles('baseline/Cargo.lock') }}
+          NEW_LOCK_HASH: ${{ hashFiles('candidate/Cargo.lock') }}
+        run: |
+          set -euo pipefail
+          date +%s%N > "$RECEIPT/restore-after-ns1"
+          printf 'cache-hit=%s\nmatched-key=%s\nprimary-key=%s\n' "$CACHE_HIT" "$MATCHED_KEY" "$PRIMARY_KEY" >> "$RECEIPT/evidence.txt"
+          test "$CACHE_HIT" = false
+          test "$MATCHED_KEY" = "$PREFIX$OLD_LOCK_HASH"
+          test "$PRIMARY_KEY" = "$PREFIX$NEW_LOCK_HASH"
+          test "$MATCHED_KEY" != "$PRIMARY_KEY"
+          test ! -e "$CACHE_HOME/registry/src"
+          test ! -e "$CACHE_HOME/credentials.toml"
+          test ! -e "$CACHE_HOME/target"
+          (cd "$CACHE_HOME/registry/cache"; find . -type f -name '*.crate' -print0 | sort -z | xargs -0 sha256sum) > "$RECEIPT/restored-crates.sha2561"
+          cmp "$RECEIPT/seed-crates.sha256" "$RECEIPT/restored-crates.sha2561"
+          du -sb "$CACHE_HOME/registry/index" "$CACHE_HOME/registry/cache" > "$RECEIPT/restored-local-bytes.txt1"
+          (
+            cd candidate
+            export CARGO_HOME="$CACHE_HOME"
+            /usr/bin/time -a -o "$RECEIPT/timings.tsv" -f 'restored1_offline_fetch\t%e\t%U\t%S\t%M\t%x' cargo +stable fetch --locked --offline
+          )
+          (
+            cd candidate
+            export CARGO_HOME="$CACHE_HOME"
+            /usr/bin/time -a -o "$RECEIPT/timings.tsv" -f 'restored1_online_fetch\t%e\t%U\t%S\t%M\t%x' cargo +stable fetch --locked
+          )
+          git -C candidate diff --exit-code -- Cargo.lock
+          printf 'restore_and_offline_fetch_passed_trial_1\n' >> "$RECEIPT/evidence.txt"
+      - name: Preserve restored result and reset exact cache path
+        shell: bash
+        run: |
+          set -euo pipefail
+          mv "$CACHE_HOME" "$CACHE_HOME-restored-1"
+          mkdir "$CACHE_HOME"
+      - name: Segment 3 - equivalent new-lock network fetch from another empty home
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -z "$(ls -A "$FRESH_HOME")"
+          (
+            cd candidate
+            export CARGO_HOME="$FRESH_HOME"
+            /usr/bin/time -a -o "$RECEIPT/timings.tsv" -f 'fresh1_network_fetch\t%e\t%U\t%S\t%M\t%x' cargo +stable fetch --locked
+          )
+          (cd "$FRESH_HOME/registry/cache"; find . -type f -name '*.crate' -print0 | sort -z | xargs -0 sha256sum) > "$RECEIPT/fresh-crates.sha2561"
+          cmp "$RECEIPT/seed-crates.sha256" "$RECEIPT/fresh-crates.sha2561"
+          du -sb "$FRESH_HOME/registry/index" "$FRESH_HOME/registry/cache" > "$RECEIPT/fresh-local-bytes.txt1"
+          mv "$FRESH_HOME" "$FRESH_HOME-1"
+          mkdir "$FRESH_HOME"
+      - name: Segment 3 - equivalent new-lock network fetch from another empty home
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -z "$(ls -A "$FRESH_HOME")"
+          (
+            cd candidate
+            export CARGO_HOME="$FRESH_HOME"
+            /usr/bin/time -a -o "$RECEIPT/timings.tsv" -f 'fresh2_network_fetch\t%e\t%U\t%S\t%M\t%x' cargo +stable fetch --locked
+          )
+          (cd "$FRESH_HOME/registry/cache"; find . -type f -name '*.crate' -print0 | sort -z | xargs -0 sha256sum) > "$RECEIPT/fresh-crates.sha2562"
+          cmp "$RECEIPT/seed-crates.sha256" "$RECEIPT/fresh-crates.sha2562"
+          du -sb "$FRESH_HOME/registry/index" "$FRESH_HOME/registry/cache" > "$RECEIPT/fresh-local-bytes.txt2"
+          mv "$FRESH_HOME" "$FRESH_HOME-2"
+          mkdir "$FRESH_HOME"
+      - name: Begin restore timing trial 2
+        shell: bash
+        run: date +%s%N > "$RECEIPT/restore-before-ns2"
+      - name: Segment 2 - restore old registry by exact experiment prefix under new lock key
+        id: restored2
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.CACHE_HOME }}/registry/index
+            ${{ env.CACHE_HOME }}/registry/cache
+          key: ${{ env.PREFIX }}${{ hashFiles('candidate/Cargo.lock') }}
+          restore-keys: |
+            ${{ env.PREFIX }}
+          fail-on-cache-miss: true
+      - name: Require exact old matched key and qualify new-lock offline fetch
+        shell: bash
+        env:
+          CACHE_HIT: ${{ steps.restored2.outputs.cache-hit }}
+          MATCHED_KEY: ${{ steps.restored2.outputs.cache-matched-key }}
+          PRIMARY_KEY: ${{ steps.restored2.outputs.cache-primary-key }}
+          OLD_LOCK_HASH: ${{ hashFiles('baseline/Cargo.lock') }}
+          NEW_LOCK_HASH: ${{ hashFiles('candidate/Cargo.lock') }}
+        run: |
+          set -euo pipefail
+          date +%s%N > "$RECEIPT/restore-after-ns2"
+          printf 'cache-hit=%s\nmatched-key=%s\nprimary-key=%s\n' "$CACHE_HIT" "$MATCHED_KEY" "$PRIMARY_KEY" >> "$RECEIPT/evidence.txt"
+          test "$CACHE_HIT" = false
+          test "$MATCHED_KEY" = "$PREFIX$OLD_LOCK_HASH"
+          test "$PRIMARY_KEY" = "$PREFIX$NEW_LOCK_HASH"
+          test "$MATCHED_KEY" != "$PRIMARY_KEY"
+          test ! -e "$CACHE_HOME/registry/src"
+          test ! -e "$CACHE_HOME/credentials.toml"
+          test ! -e "$CACHE_HOME/target"
+          (cd "$CACHE_HOME/registry/cache"; find . -type f -name '*.crate' -print0 | sort -z | xargs -0 sha256sum) > "$RECEIPT/restored-crates.sha2562"
+          cmp "$RECEIPT/seed-crates.sha256" "$RECEIPT/restored-crates.sha2562"
+          du -sb "$CACHE_HOME/registry/index" "$CACHE_HOME/registry/cache" > "$RECEIPT/restored-local-bytes.txt2"
+          (
+            cd candidate
+            export CARGO_HOME="$CACHE_HOME"
+            /usr/bin/time -a -o "$RECEIPT/timings.tsv" -f 'restored2_offline_fetch\t%e\t%U\t%S\t%M\t%x' cargo +stable fetch --locked --offline
+          )
+          (
+            cd candidate
+            export CARGO_HOME="$CACHE_HOME"
+            /usr/bin/time -a -o "$RECEIPT/timings.tsv" -f 'restored2_online_fetch\t%e\t%U\t%S\t%M\t%x' cargo +stable fetch --locked
+          )
+          git -C candidate diff --exit-code -- Cargo.lock
+          printf 'restore_and_offline_fetch_passed_trial_2\n' >> "$RECEIPT/evidence.txt"
+      - name: Preserve restored result and reset exact cache path
+        shell: bash
+        run: |
+          set -euo pipefail
+          mv "$CACHE_HOME" "$CACHE_HOME-restored-2"
+          mkdir "$CACHE_HOME"
+      - name: Begin restore timing trial 3
+        shell: bash
+        run: date +%s%N > "$RECEIPT/restore-before-ns3"
+      - name: Segment 2 - restore old registry by exact experiment prefix under new lock key
+        id: restored3
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.CACHE_HOME }}/registry/index
+            ${{ env.CACHE_HOME }}/registry/cache
+          key: ${{ env.PREFIX }}${{ hashFiles('candidate/Cargo.lock') }}
+          restore-keys: |
+            ${{ env.PREFIX }}
+          fail-on-cache-miss: true
+      - name: Require exact old matched key and qualify new-lock offline fetch
+        shell: bash
+        env:
+          CACHE_HIT: ${{ steps.restored3.outputs.cache-hit }}
+          MATCHED_KEY: ${{ steps.restored3.outputs.cache-matched-key }}
+          PRIMARY_KEY: ${{ steps.restored3.outputs.cache-primary-key }}
+          OLD_LOCK_HASH: ${{ hashFiles('baseline/Cargo.lock') }}
+          NEW_LOCK_HASH: ${{ hashFiles('candidate/Cargo.lock') }}
+        run: |
+          set -euo pipefail
+          date +%s%N > "$RECEIPT/restore-after-ns3"
+          printf 'cache-hit=%s\nmatched-key=%s\nprimary-key=%s\n' "$CACHE_HIT" "$MATCHED_KEY" "$PRIMARY_KEY" >> "$RECEIPT/evidence.txt"
+          test "$CACHE_HIT" = false
+          test "$MATCHED_KEY" = "$PREFIX$OLD_LOCK_HASH"
+          test "$PRIMARY_KEY" = "$PREFIX$NEW_LOCK_HASH"
+          test "$MATCHED_KEY" != "$PRIMARY_KEY"
+          test ! -e "$CACHE_HOME/registry/src"
+          test ! -e "$CACHE_HOME/credentials.toml"
+          test ! -e "$CACHE_HOME/target"
+          (cd "$CACHE_HOME/registry/cache"; find . -type f -name '*.crate' -print0 | sort -z | xargs -0 sha256sum) > "$RECEIPT/restored-crates.sha2563"
+          cmp "$RECEIPT/seed-crates.sha256" "$RECEIPT/restored-crates.sha2563"
+          du -sb "$CACHE_HOME/registry/index" "$CACHE_HOME/registry/cache" > "$RECEIPT/restored-local-bytes.txt3"
+          (
+            cd candidate
+            export CARGO_HOME="$CACHE_HOME"
+            /usr/bin/time -a -o "$RECEIPT/timings.tsv" -f 'restored3_offline_fetch\t%e\t%U\t%S\t%M\t%x' cargo +stable fetch --locked --offline
+          )
+          (
+            cd candidate
+            export CARGO_HOME="$CACHE_HOME"
+            /usr/bin/time -a -o "$RECEIPT/timings.tsv" -f 'restored3_online_fetch\t%e\t%U\t%S\t%M\t%x' cargo +stable fetch --locked
+          )
+          git -C candidate diff --exit-code -- Cargo.lock
+          printf 'restore_and_offline_fetch_passed_trial_3\n' >> "$RECEIPT/evidence.txt"
+      - name: Preserve restored result and reset exact cache path
+        shell: bash
+        run: |
+          set -euo pipefail
+          mv "$CACHE_HOME" "$CACHE_HOME-restored-3"
+          mkdir "$CACHE_HOME"
+      - name: Segment 3 - equivalent new-lock network fetch from another empty home
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -z "$(ls -A "$FRESH_HOME")"
+          (
+            cd candidate
+            export CARGO_HOME="$FRESH_HOME"
+            /usr/bin/time -a -o "$RECEIPT/timings.tsv" -f 'fresh3_network_fetch\t%e\t%U\t%S\t%M\t%x' cargo +stable fetch --locked
+          )
+          (cd "$FRESH_HOME/registry/cache"; find . -type f -name '*.crate' -print0 | sort -z | xargs -0 sha256sum) > "$RECEIPT/fresh-crates.sha2563"
+          cmp "$RECEIPT/seed-crates.sha256" "$RECEIPT/fresh-crates.sha2563"
+          du -sb "$FRESH_HOME/registry/index" "$FRESH_HOME/registry/cache" > "$RECEIPT/fresh-local-bytes.txt3"
+          mv "$FRESH_HOME" "$FRESH_HOME-3"
+          mkdir "$FRESH_HOME"
+      - name: Freeze result and qualification threshold
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C baseline diff --exit-code -- Cargo.lock
+          git -C candidate diff --exit-code -- Cargo.lock
+          printf 'fresh_and_restored_archive_sets_identical\n' >> "$RECEIPT/evidence.txt"
+          printf 'wall time across action steps includes orchestration overhead; not just transfer\n' >> "$RECEIPT/evidence.txt"
+          before=$(cat "$RECEIPT/miss-before-ns")
+          after=$(cat "$RECEIPT/miss-after-ns")
+          printf 'cold_miss_cross_step_elapsed_ns=%s\n' "$((after-before))" >> "$RECEIPT/evidence.txt"
+          before=$(cat "$RECEIPT/save-before-ns")
+          after=$(cat "$RECEIPT/save-after-ns")
+          printf 'save_cross_step_elapsed_ns=%s\n' "$((after-before))" >> "$RECEIPT/evidence.txt"
+          for n in 1 2 3; do
+            before=$(cat "$RECEIPT/restore-before-ns$n")
+            after=$(cat "$RECEIPT/restore-after-ns$n")
+            printf 'restore%s_cross_step_elapsed_ns=%s\n' "$n" "$((after-before))" >> "$RECEIPT/evidence.txt"
           done
+          printf 'decision is pending native job step duration and cache archive size readback: median conservative net >=10%% and >=2s; cold miss delta <=2s\n' >> "$RECEIPT/evidence.txt"
+          cat "$RECEIPT/environment.txt" "$RECEIPT/timings.tsv" "$RECEIPT/"*local-bytes.txt* "$RECEIPT/evidence.txt"
+      - name: Preserve only registry experiment measurements and public package hashes
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: registry-cache-receipt
+          path: ${{ env.RECEIPT }}
+          if-no-files-found: warn
+          retention-days: 1
