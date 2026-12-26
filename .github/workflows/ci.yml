@@ -1,103 +1,192 @@
+# One-shot benchmark branch only. Never merge this replacement into main.
 name: Verify
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
-    inputs:
-      export_windows_mcp:
-        description: Retain the verified Windows Network MCP executable for isolated vendor qualification
-        type: boolean
-        required: false
-        default: false
-  schedule:
-    - cron: '23 4 * * *'
-  merge_group:
-    types: [checks_requested]
 permissions:
   contents: read
 jobs:
-  dependencies:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Reject newly vulnerable dependencies in every scope
-        if: github.event_name == 'pull_request'
-        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
-        with:
-          fail-on-severity: low
-          fail-on-scopes: runtime, development, unknown
-      - run: rustup update stable --no-self-update
-      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
-        with:
-          tool: cargo-deny
-      - name: Audit the full locked graph against RustSec
-        run: cargo +stable deny --workspace --locked --all-features check advisories -D warnings
-  core:
+  matched:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Checkout exact baseline
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: c93aedd328e7c6f157fea75c8d8cf3d3ea8238ce
+          path: baseline
           persist-credentials: false
-      - run: rustup update stable --no-self-update
-      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+      - name: Checkout exact candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          tool: nextest
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            target
-          key: cargo-core-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
-          restore-keys: cargo-core-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}-
-      - name: Verify contracts
-        env:
-          CARGO_PROFILE_TEST_DEBUG: '0'
-        run: cargo +stable nextest run --workspace --locked --no-tests fail --run-ignored all
-  mcp_linux:
-    uses: ./.github/workflows/mcp.yml
-    with:
-      runner: ubuntu-latest
-  mcp_windows:
-    uses: ./.github/workflows/mcp.yml
-    with:
-      runner: windows-latest
-      export_windows_mcp: ${{ github.event_name == 'workflow_dispatch' && inputs.export_windows_mcp }}
-  formal:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+          ref: 366072a621341035ea6064da6b47118434f73a38
+          path: candidate
           persist-credentials: false
-      - run: mkdir -p target
-      - name: Model-check the production network-state kernel
-        uses: model-checking/kani-github-action@f838096619a707b0f6b2118cf435eaccfa33e51f # v1.1
-        with:
-          kani-version: latest
-          command: kani
-          args: proofs/network_state.rs --output-format terse -Z export-json --export-json target/kani-receipt.json --exact --harness target_partition --harness aggregate_empty --harness aggregate_induction
-      - name: Require all named reachability witnesses
-        run: jq -e -f proofs/network_witnesses.jq target/kani-receipt.json
-  verify:
-    if: ${{ always() }}
-    needs: [dependencies, core, mcp_linux, mcp_windows, formal]
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    steps:
-      - name: Require all five independent successes
+      - name: Install one common native compiler
+        run: rustup update stable --no-self-update
+      - name: Matched ABBA build and actual consumer operations
+        shell: bash
         env:
-          DEPENDENCIES: ${{ needs.dependencies.result }}
-          CORE: ${{ needs.core.result }}
-          MCP_LINUX: ${{ needs.mcp_linux.result }}
-          MCP_WINDOWS: ${{ needs.mcp_windows.result }}
-          FORMAL: ${{ needs.formal.result }}
+          CARGO_BUILD_JOBS: '2'
+          CARGO_INCREMENTAL: '0'
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          LC_ALL: C
         run: |
-          for result in "$DEPENDENCIES" "$CORE" "$MCP_LINUX" "$MCP_WINDOWS" "$FORMAL"; do
-            test "$result" = success || exit 1
+          set -euo pipefail
+          base="$GITHUB_WORKSPACE/baseline"
+          cand="$GITHUB_WORKSPACE/candidate"
+          test "$(git -C "$base" rev-parse HEAD)" = c93aedd328e7c6f157fea75c8d8cf3d3ea8238ce
+          test "$(git -C "$cand" rev-parse HEAD)" = 366072a621341035ea6064da6b47118434f73a38
+          out="$RUNNER_TEMP/matched-receipt"
+          mkdir "$out"
+          export CARGO_HOME="$RUNNER_TEMP/matched-cargo-home"
+          mkdir "$CARGO_HOME"
+          {
+            printf 'baseline='; git -C "$base" rev-parse HEAD
+            printf 'candidate='; git -C "$cand" rev-parse HEAD
+            rustc +stable -Vv; cargo +stable -Vv
+            printf 'image=%s version=%s\n' "${ImageOS:-unknown}" "${ImageVersion:-unknown}"
+            uname -a; nproc; lscpu | grep -E 'Model name|CPU\(s\):'; free -m
+            printf 'jobs=%s incremental=%s debug=%s\n' "$CARGO_BUILD_JOBS" "$CARGO_INCREMENTAL" "$CARGO_PROFILE_DEV_DEBUG"
+            sha256sum "$base/Cargo.lock" "$cand/Cargo.lock"
+          } > "$out/environment.txt"
+          host=$(rustc +stable -Vv | sed -n 's/^host: //p')
+          for repo in "$base" "$cand"; do
+            (cd "$repo"; cargo +stable fetch --locked --target "$host"; cargo +stable metadata --locked --offline --no-deps --format-version 1 >/dev/null)
           done
+          # Compare independent frozen positive and historical negative input bytes.
+          family=harness-evidence-interpretation-006
+          mkdir "$RUNNER_TEMP/eval-good" "$RUNNER_TEMP/eval-bad"
+          for file in fixture/README.md fixture/cases.json oracle/expected.json known-invalid/status-only.json; do
+            cmp "$base/evals/$family/$file" "$cand/evals/$family/$file"
+            sha256sum "$base/evals/$family/$file" >> "$out/fixture-sha256.txt"
+          done
+          for d in "$RUNNER_TEMP/eval-good" "$RUNNER_TEMP/eval-bad"; do
+            cp "$base/evals/$family/fixture/README.md" "$base/evals/$family/fixture/cases.json" "$d/"
+          done
+          cp "$base/evals/$family/oracle/expected.json" "$RUNNER_TEMP/eval-good/decisions.json"
+          cp "$base/evals/$family/known-invalid/status-only.json" "$RUNNER_TEMP/eval-bad/decisions.json"
+
+          # One deterministic Git fixture, same bytes, commit, ref, and dirty state for both CLIs.
+          research="$RUNNER_TEMP/research-fixture"
+          mkdir "$research"
+          git -C "$research" init -q --object-format=sha1
+          git -C "$research" config user.email fixture@example.invalid
+          git -C "$research" config user.name fixture
+          git -C "$research" config commit.gpgsign false
+          git -C "$research" config core.autocrlf false
+          printf 'carrier fixture\n' > "$research/carrier"
+          printf '{}\n' > "$research/receipt"
+          printf 'verified fixture\n' > "$research/verification"
+          git -C "$research" add carrier receipt verification
+          GIT_AUTHOR_DATE=2020-01-01T00:00:00Z GIT_COMMITTER_DATE=2020-01-01T00:00:00Z git -C "$research" commit -qm fixture
+          oid=$(git -C "$research" rev-parse HEAD)
+          git -C "$research" update-ref refs/heads/evidence "$oid"
+          members=$(for role in carrier receipt verification; do
+            jq -cn --arg role "$role" --arg digest "$(sha256sum "$research/$role" | cut -d' ' -f1)" --argjson bytes "$(wc -c < "$research/$role")" '{role:$role,path:$role,bytes:$bytes,sha256:$digest}'
+          done | jq -s .)
+          jq -n --arg commit "$oid" --arg ref refs/heads/evidence --argjson members "$members" '{commit:$commit,ref:$ref,members:$members}' > "$RUNNER_TEMP/research-good.json"
+          jq '.members[0].sha256=("0"*64)' "$RUNNER_TEMP/research-good.json" > "$RUNNER_TEMP/research-bad.json"
+          printf 'uncommitted contamination' > "$research/carrier"
+          snapshot() {
+            git -C "$research" for-each-ref --format='%(refname) %(objectname)'
+            git -C "$research" status --porcelain
+            sha256sum "$research/carrier"
+          }
+          snapshot > "$out/research-before.txt"
+          sha256sum "$RUNNER_TEMP/research-good.json" "$RUNNER_TEMP/research-bad.json" >> "$out/fixture-sha256.txt"
+
+          printf 'trial\tvariant\toperation\tphase\twall_s\tuser_s\tsystem_s\tmax_rss_kib\texit\n' > "$out/timings.tsv"
+          timed() {
+            local trial=$1 variant=$2 operation=$3 phase=$4
+            shift 4
+            /usr/bin/time -a -o "$out/timings.tsv" -f "$trial\t$variant\t$operation\t$phase\t%e\t%U\t%S\t%M\t%x" "$@"
+          }
+          capture() {
+            local label=$1 expected=$2
+            shift 2
+            local rc=0
+            "$@" > "$out/$label.stdout" 2> "$out/$label.stderr" || rc=$?
+            printf '%s\n' "$rc" > "$out/$label.exit"
+            test "$rc" -eq "$expected"
+          }
+          artifact() {
+            local label=$1 path=$2
+            printf '%s\t%s\t%s\n' "$label" "$(wc -c < "$path")" "$(sha256sum "$path" | cut -d' ' -f1)" >> "$out/binaries.tsv"
+          }
+          compare_to_first() {
+            local trial=$1 operation=$2
+            for suffix in stdout stderr exit; do
+              for grade in good bad; do
+                cmp "$out/1-$operation-$grade.$suffix" "$out/$trial-$operation-$grade.$suffix"
+              done
+            done
+          }
+          printf 'trial_operation\tbytes\tsha256\n' > "$out/binaries.tsv"
+          trial=0
+          # Separate cold target for every exact binary and every trial; ABBA order.
+          for variant in A B B A; do
+            trial=$((trial+1))
+            if [ "$variant" = A ]; then
+              repo="$base"; research_pkg=ordivon
+            else
+              repo="$cand"; research_pkg=ordivon-research
+            fi
+            for operation in evaluate research; do
+              if [ "$operation" = evaluate ]; then pkg=ordivon; bin=evaluate; else pkg=$research_pkg; bin=research_git_triad; fi
+              target="$RUNNER_TEMP/target-$trial-$operation"
+              test ! -e "$target"
+              (
+                cd "$repo"
+                export CARGO_TARGET_DIR="$target"
+                timed "$trial" "$variant" "$operation" cold cargo +stable build --locked --offline -p "$pkg" --bin "$bin"
+                timed "$trial" "$variant" "$operation" warm cargo +stable build --locked --offline -p "$pkg" --bin "$bin"
+              )
+              exe="$target/debug/$bin"
+              test -x "$exe"; artifact "$trial-$operation" "$exe"
+              if [ "$operation" = evaluate ]; then
+                capture "$trial-evaluate-good" 0 "$exe" 006 "$RUNNER_TEMP/eval-good" --repository "$repo"
+                capture "$trial-evaluate-bad" 1 "$exe" 006 "$RUNNER_TEMP/eval-bad" --repository "$repo"
+                jq -e '.standing=="ACCEPTED" and .score==13 and .total==13' "$out/$trial-evaluate-good.stdout" >/dev/null
+                jq -e '.standing=="REJECTED" and .score==4 and .total==13' "$out/$trial-evaluate-bad.stdout" >/dev/null
+                # 200 pairs: includes process startup and file validation; explicit exit check.
+                # shellcheck disable=SC2016 # literal script receives positional arguments
+                timed "$trial" "$variant" "$operation" hot200 bash -euo pipefail -c '
+                  for ((i=0;i<200;i++)); do
+                    "$1" 006 "$2" --repository "$4" >/dev/null
+                    rc=0; "$1" 006 "$3" --repository "$4" >/dev/null || rc=$?
+                    test "$rc" -eq 1
+                  done
+                ' _ "$exe" "$RUNNER_TEMP/eval-good" "$RUNNER_TEMP/eval-bad" "$repo"
+              else
+                (
+                  cd "$research"
+                  capture "$trial-research-good" 0 "$exe" < "$RUNNER_TEMP/research-good.json"
+                  capture "$trial-research-bad" 1 "$exe" < "$RUNNER_TEMP/research-bad.json"
+                  jq -e '.status=="accepted" and (.members|length==3) and all(.members[];.status=="accepted")' "$out/$trial-research-good.stdout" >/dev/null
+                  jq -e '.status=="contradiction"' "$out/$trial-research-bad.stdout" >/dev/null
+                  # 20 pairs of complete Git readback. All targets select the same dirty worktree.
+                  # shellcheck disable=SC2016 # literal script receives positional arguments
+                  timed "$trial" "$variant" "$operation" hot20 bash -euo pipefail -c '
+                    for ((i=0;i<20;i++)); do
+                      "$1" < "$2" >/dev/null
+                      rc=0; "$1" < "$3" >/dev/null || rc=$?
+                      test "$rc" -eq 1
+                    done
+                  ' _ "$exe" "$RUNNER_TEMP/research-good.json" "$RUNNER_TEMP/research-bad.json"
+                )
+                snapshot > "$out/research-after-$trial.txt"
+                cmp "$out/research-before.txt" "$out/research-after-$trial.txt"
+              fi
+              compare_to_first "$trial" "$operation"
+            done
+          done
+          printf 'all matched results and negative controls passed\n' | tee "$out/acceptance.txt"
+          cat "$out/environment.txt" "$out/timings.tsv" "$out/binaries.tsv"
+      - name: Preserve only synthetic receipts and timings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: matched-core-receipt
+          path: ${{ runner.temp }}/matched-receipt
+          if-no-files-found: warn
+          retention-days: 1
